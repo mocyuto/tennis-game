@@ -3,6 +3,7 @@ export type ShotType =
   | 'slice'
   | 'lob'
   | 'drop'
+  | 'flat'
   | 'flatServe'
   | 'sliceServe'
   | 'kickServe';
@@ -70,6 +71,16 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.45, forward: 0.35, sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 1.2, speed: 0.022 },
     moving: { error: 1.6, slowdown: 0 },
+    basic: false,
+  },
+  flat: {
+    serve: false,
+    launch: { speedKmh: [85, 140] },
+    topRpm: 800,
+    sideRpm: 0,
+    bounce: { vertical: 0.72, forward: 0.65, sideways: 0 },
+    error: { turnDeg: 1.0, angleDeg: 0.65, speed: 0.015 },
+    moving: { error: 1.6, slowdown: 0.2 },
     basic: false,
   },
   flatServe: {

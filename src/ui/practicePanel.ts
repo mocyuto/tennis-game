@@ -41,7 +41,7 @@ export class PracticePanel {
         <dt>跳ねる高さ</dt><dd data-result="height">-</dd>
         <dt>2バウンド目まで</dt><dd data-result="distance">-</dd>
       </dl>
-      <p>コートをクリックした場所へ打つ。<kbd>1</kbd>〜<kbd>7</kbd>で球種を変更。</p>
+      <p>コートをクリックした場所へ打つ。<kbd>1</kbd>〜<kbd>${SHOT_TYPES.length}</kbd>で球種を変更。フラットの打点は高さ1.5 m、ほかのストロークは0.9 m。</p>
       <button type="button" class="close">最初の画面へ</button>
     `;
 

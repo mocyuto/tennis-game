@@ -7,11 +7,18 @@ const MOVES: Record<string, Point> = {
   KeyD: { x: 1, z: 0 },
 };
 
-// 球種の割り当て番号。0が左クリック、1が右クリック、Shiftで+2
-export type Slot = 0 | 1 | 2 | 3;
+// 球種の割り当て番号。0が左クリック、1が右クリック、Shiftで+2。4がスペース
+export type Slot = 0 | 1 | 2 | 3 | 4;
 
 // 長押しが最大になるまでの秒数。サーブの準備時間より短い値
 const FULL_HOLD = 0.5;
+
+function slotOf({ code, target }: KeyboardEvent): Slot | null {
+  // 選択中のボタンは、スペースで押されるため対象外
+  if (code === 'Space') return target instanceof HTMLButtonElement ? null : 4;
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
+  return digit && ((Number(digit[1]) - 1) as Slot);
+}
 
 type Press = { source: string; from: number; to: number | null };
 
@@ -29,8 +36,8 @@ export class Controls {
     window.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       this.pressed.add(event.code);
-      const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code);
-      if (digit && !event.repeat) this.choose((Number(digit[1]) - 1) as Slot, event.code);
+      const slot = slotOf(event);
+      if (slot !== null && !event.repeat) this.choose(slot, event.code);
     });
     window.addEventListener('keyup', (event) => {
       this.pressed.delete(event.code);

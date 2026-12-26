@@ -689,7 +689,7 @@ kbd {
 }
 
 /* 狭い画面での球種一覧との重なり防止 */
-@media (max-width: 940px) {
+@media (max-width: 1072px) {
   #sound {
     bottom: 84px;
   }

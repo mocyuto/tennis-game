@@ -15,6 +15,7 @@ const CASES: Record<ShotType, Case> = {
   slice: { type: 'slice', from: BASELINE(0.9), aim: { x: 2, z: -9.5 } },
   lob: { type: 'lob', from: BASELINE(0.9), aim: { x: 1.5, z: -9.8 } },
   drop: { type: 'drop', from: { x: 0, y: 0.9, z: 6 }, aim: { x: 1.5, z: -2.8 } },
+  flat: { type: 'flat', from: BASELINE(1.5), aim: { x: 2, z: -9.5 } },
   flatServe: { type: 'flatServe', from: SERVE(2.75), aim: { x: -2, z: -5.6 } },
   sliceServe: { type: 'sliceServe', from: SERVE(2.7), aim: { x: -2, z: -5.6 } },
   kickServe: { type: 'kickServe', from: SERVE(2.7), aim: { x: -2, z: -5.6 } },
@@ -37,6 +38,9 @@ describe('設計書の試算との一致', () => {
     ['slice', 5, 88, 0.41, 6.36],
     ['lob', 5, 65, 3.33, 6.65],
     ['drop', 5, 37, 0.3, 1.29],
+    ['flat', 0, 85, 1.23, 8.4],
+    ['flat', 2, 107, 0.95, 9.4],
+    ['flat', 5, 140, 0.76, 10.8],
     ['flatServe', 0, 85, 1.25, 10.18],
     ['flatServe', 5, 185, 1.33, 20.01],
     ['sliceServe', 5, 165, 0.72, 13.22],
@@ -55,6 +59,15 @@ describe('球種の違い', () => {
     const slice = play(CASES.slice, power);
     expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 1.5);
     expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 1.5);
+  });
+
+  it.each([0, 2, 5])('球威%iのフラットは、同じ打点のトップスピンより速く、低く飛んで早く落ちる', (power) => {
+    const flat = play(CASES.flat, power);
+    const topspin = play({ ...CASES.flat, type: 'topspin' }, power);
+    expect(flat.kmh).toBeGreaterThan(topspin.kmh * 1.1);
+    expect(flat.flight.netClearance).toBeLessThan(topspin.flight.netClearance!);
+    expect(flat.flight.bounces[0]!.step).toBeLessThan(topspin.flight.bounces[0]!.step * 0.95);
+    expect(flat.bounceHeight).toBeLessThan(topspin.bounceHeight);
   });
 
   const straight = (type: ShotType, power: number, hold: number) =>

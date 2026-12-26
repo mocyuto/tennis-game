@@ -35,7 +35,7 @@ describe('振り分け', () => {
   });
 
   it('最初から使えるのは3球種', () => {
-    expect(LEARNABLE_SHOTS).toEqual(['lob', 'drop', 'sliceServe', 'kickServe']);
+    expect(LEARNABLE_SHOTS).toEqual(['lob', 'drop', 'flat', 'sliceServe', 'kickServe']);
     expect(isUnlocked('topspin', NEW_SKILLS)).toBe(true);
     expect(isUnlocked('lob', NEW_SKILLS)).toBe(false);
     expect(isUnlocked('lob', raise(2, 'lob'))).toBe(true);
@@ -60,6 +60,19 @@ describe('保存データの検証', () => {
   it('保存した内容を読み戻せる', () => {
     const progress = { level: 4, xp: 20, skills: raise(4, 'control', 'kickServe') };
     expect(parseProgress(JSON.parse(JSON.stringify(progress)))).toEqual(progress);
+  });
+
+  it('フラットがない頃の保存データは、レベルと振り分けを残して未習得になる', () => {
+    const skills = { speed: 1, power: 2, stop: 0, control: 2, shots: ['lob', 'kickServe'] };
+    const progress = parseProgress(JSON.parse(JSON.stringify({ level: 9, xp: 120, skills })))!;
+    expect(progress).toEqual({ level: 9, xp: 120, skills });
+    expect(isUnlocked('flat', progress.skills)).toBe(false);
+    const learned = { ...progress, skills: raiseSkill(9, progress.skills, 'flat') };
+    expect(isUnlocked('flat', learned.skills)).toBe(true);
+    expect(pointsLeft(9, learned.skills)).toBe(0);
+    // 球種は決まった順で読み戻し
+    const loaded = parseProgress(JSON.parse(JSON.stringify(learned)))!;
+    expect(loaded).toEqual({ ...learned, skills: { ...skills, shots: ['lob', 'flat', 'kickServe'] } });
   });
 
   it('スキルのない保存データは、レベルに見合うポイントが未使用になる', () => {

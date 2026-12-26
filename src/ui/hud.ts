@@ -27,7 +27,10 @@ export class Hud {
       <ul class="shots"></ul>
       <button type="button" class="quit">やめる</button>
     `;
-    root.querySelector('.quit')!.addEventListener('click', onQuit);
+    const quit = root.querySelector('.quit')!;
+    quit.addEventListener('click', onQuit);
+    // 試合中のスペースで押されるのを防ぐ、マウスで押したときの選択の抑止
+    quit.addEventListener('mousedown', (event) => event.preventDefault());
   }
 
   setVisible(visible: boolean): void {

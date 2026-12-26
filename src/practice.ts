@@ -20,7 +20,7 @@ const CAMERAS: Record<CameraMode, { from: [number, number, number]; to: [number,
 
 function hitPosition(type: ShotType): Vec3 {
   if (SHOTS[type].serve) return { x: 0.8, y: 2.7, z: HALF_LENGTH };
-  return { x: 0, y: 0.9, z: type === 'drop' ? 6 : HALF_LENGTH };
+  return { x: 0, y: type === 'flat' ? 1.5 : 0.9, z: type === 'drop' ? 6 : HALF_LENGTH };
 }
 
 // 打ってから各バウンドまでの秒数と音

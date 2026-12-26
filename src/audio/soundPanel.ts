@@ -17,6 +17,8 @@ export function createSoundPanel(sound: Sound): HTMLElement {
     slider.value = String(Math.round(volume * 100));
     root.classList.toggle('muted', muted);
   };
+  // 試合中のスペースで押されるのを防ぐ、マウスで押したときの選択の抑止
+  button.addEventListener('mousedown', (event) => event.preventDefault());
   button.addEventListener('click', () => {
     sound.change({ muted: !sound.settings.muted });
     show();
