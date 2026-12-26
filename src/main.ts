@@ -10,6 +10,7 @@ import type { ShotType } from './core/shots';
 import { createCpu, type Controller } from './cpu/cpu';
 import { Dressing } from './dressing';
 import { Controls } from './input/controls';
+import { MenuHero } from './menuHero';
 import { Practice } from './practice';
 import { rivalLook } from './render/look';
 import { MatchView } from './render/matchView';
@@ -31,12 +32,19 @@ const controls = new Controls(canvas);
 const sound = new Sound();
 const matchView = new MatchView(scene);
 const hud = new Hud(element('hud'), showMenu);
-const menu = new Menu(element('menu'), startMatch, () => show('practice'), () => show('dressing'));
+const menu = new Menu(
+  element('menu'),
+  startMatch,
+  () => show('practice'),
+  () => show('dressing'),
+  showMenu,
+);
 const practice = new Practice(element('panel'), scene, controls, sound, showMenu);
 const dressing = new Dressing(element('dressing'), scene, () => {
   showMenu();
   document.querySelector<HTMLElement>('#menu .dress')!.focus();
 });
+const hero = new MenuHero(element('menu'), scene);
 
 let progress = loadProgress();
 let mode: 'menu' | 'match' | 'practice' | 'dressing' = 'menu';
@@ -49,6 +57,7 @@ function show(next: typeof mode): void {
   controls.takeSlot();
   controls.resetHold();
   menu.hide();
+  hero.hide();
   hud.setVisible(mode === 'match');
   practice.setActive(mode === 'practice');
   dressing.setActive(mode === 'dressing');
@@ -62,6 +71,7 @@ function showMenu(): void {
   match = null;
   show('menu');
   menu.showStart(progress);
+  hero.show(dressing.look, true);
 }
 
 function startMatch(opponentLevel: number): void {
@@ -80,6 +90,7 @@ function finishMatch({ score }: MatchState, won: boolean): void {
   show('menu');
   sound.play({ kind: 'result', won });
   menu.showResult({ ...result, won, score, levelsUp: progress.level - before, saved });
+  hero.show(dressing.look, won);
 }
 
 const isServing = (state: MatchState) => state.phase.name === 'serve' && state.server === 0;
@@ -141,4 +152,5 @@ scene.start((seconds) => {
   if (mode === 'match') updateMatch(seconds);
   if (mode === 'practice') practice.update(seconds);
   if (mode === 'dressing') dressing.update(seconds);
+  if (mode === 'menu') hero.update(seconds);
 });

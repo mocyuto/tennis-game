@@ -229,8 +229,7 @@ kbd {
 }
 
 #hud .quit,
-#dressing button,
-#menu button {
+#dressing button {
   padding: 8px 14px;
   border: 1px solid #3d5876;
   border-radius: 4px;
@@ -241,36 +240,157 @@ kbd {
 }
 
 #hud .quit:hover,
-#dressing button:hover,
-#menu button:hover:not(:disabled) {
+#dressing button:hover {
   background: #2a4563;
 }
 
+/* スタート画面と結果画面 */
 #menu {
+  --ink: #17324f;
+  --muted: #5a6876;
+  --row: #eef2f5;
   position: fixed;
   inset: 0;
   display: grid;
   overflow-y: auto;
-  padding: 24px;
-  background: rgb(9 18 29 / 55%);
+  padding: 28px clamp(16px, 4vw, 56px) 72px;
+  background: linear-gradient(rgb(98 205 255 / 60%), rgb(98 205 255 / 0%) 27%);
+  color: var(--ink);
+  font-family: 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', Meiryo, sans-serif;
+  font-weight: 700;
 }
 
 #menu .card {
-  width: min(560px, 100%);
-  margin: auto;
-  padding: 28px;
-  border-radius: 10px;
-  background: #101e2f;
+  display: grid;
+  grid-template-columns: 1fr clamp(420px, 42vw, 520px);
+  gap: 12px 32px;
+  width: min(1180px, 100%);
+  margin: 0 auto;
+}
+
+#menu .panels {
+  display: grid;
+  grid-area: 1 / 2;
+  align-content: center;
+  gap: 14px;
+}
+
+#menu section {
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: #fffdf6;
+  box-shadow: 0 6px 0 rgb(20 50 80 / 28%);
 }
 
 #menu h1 {
-  margin: 0 0 16px;
-  font-size: 26px;
+  position: sticky;
+  top: 6px;
+  grid-area: 1 / 1;
+  align-self: start;
+  margin: 6px 0;
+  color: #fff;
+  font: 900 clamp(38px, 5.2vw, 72px) / 1.2 'Hiragino Sans', 'Yu Gothic', Meiryo, sans-serif;
+  text-align: center;
+  text-shadow: 0 0.1em 0 #0f3966;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.2em #17508c;
+  paint-order: stroke fill;
+}
+
+#menu .title span {
+  display: inline-block;
+  transform: rotate(-5deg);
+}
+
+#menu .title span:nth-child(even) {
+  color: #ffe14d;
+  transform: translateY(0.08em) rotate(4deg);
+}
+
+/* 弾むボール */
+#menu .title::after {
+  content: '';
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-left: 0.14em;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at -15% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
+    radial-gradient(circle at 115% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
+    #d9f23c;
+  animation: bounce 0.9s cubic-bezier(0.3, 0, 0.6, 1) infinite alternate;
+}
+
+@keyframes bounce {
+  from {
+    transform: translateY(0.12em) scale(1.08, 0.92);
+  }
+  20% {
+    transform: none;
+  }
+  to {
+    transform: translateY(-0.4em) rotate(60deg);
+  }
 }
 
 #menu h2 {
-  margin: 22px 0 8px;
-  font-size: 15px;
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+#menu p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+#menu small {
+  display: block;
+}
+
+#menu kbd {
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: #fff;
+}
+
+#menu button {
+  --face: #1f74c4;
+  --edge: #13508c;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#menu button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+#menu button:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--edge);
+  transform: translateY(4px);
+}
+
+#menu button:disabled {
+  --face: #e3e8ed;
+  --edge: #c6cfd8;
+  color: #7b8896;
+  cursor: default;
+}
+
+#menu :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+#menu .more :focus-visible {
+  outline-color: #fff;
 }
 
 #menu .level {
@@ -284,46 +404,73 @@ kbd {
 }
 
 #menu progress {
+  display: block;
   width: 100%;
-  height: 10px;
-  accent-color: #e6ff3f;
+  height: 16px;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #dce9f5;
+  appearance: none;
+}
+
+#menu progress::-webkit-progress-bar {
+  background: #dce9f5;
+}
+
+#menu progress::-webkit-progress-value {
+  background: #ffab1f;
+}
+
+#menu progress::-moz-progress-bar {
+  background: #ffab1f;
 }
 
 #menu .shots {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 6px;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
 #menu .shots li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
-  background: #18293d;
+  padding: 3px 5px 3px 12px;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color) 30%, #fff);
+}
+
+#menu .shots .locked {
+  background: var(--row);
+  color: var(--muted);
+}
+
+#menu .locked kbd {
+  background: #d5dde5;
+  color: #465463;
 }
 
 #menu .opponents {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
+  padding-bottom: 5px;
 }
 
-#menu .opponents small {
-  display: block;
-  color: #a9b9ca;
-}
-
-#menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
+#menu .opponents button:enabled {
+  --face: #ffb52e;
+  --edge: #d9801a;
+  color: #4a2300;
 }
 
 #menu dl {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: 80px 1fr;
   gap: 4px 8px;
   margin: 0;
 }
@@ -333,19 +480,55 @@ kbd {
 }
 
 #menu .up {
-  margin: 4px 0;
-  color: #e6ff3f;
-  font-weight: bold;
+  margin: 0 0 8px;
+  color: #b34700;
+  font-size: 16px;
 }
 
 #menu .error {
-  color: #ff9d9d;
+  color: #c62828;
 }
 
-#menu .practice,
-#menu .dress,
-#menu .back {
-  margin-top: 12px;
+#menu .more {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  grid-area: 1 / 1;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-self: end;
+  justify-content: center;
+}
+
+#menu .more button {
+  padding: 12px 20px;
+  font-size: 16px;
+}
+
+#menu .practice {
+  --face: #0f7f56;
+  --edge: #0a5a3c;
+}
+
+@media (max-width: 859px) {
+  #menu .card {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    width: min(560px, 100%);
+  }
+
+  #menu .panels,
+  #menu h1,
+  #menu .more {
+    position: static;
+    grid-area: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #menu .title::after {
+    animation: none;
+  }
 }
 
 #dressing {
@@ -467,5 +650,39 @@ kbd {
 @media (max-width: 940px) {
   #sound {
     bottom: 84px;
+  }
+}
+
+/* スタート画面と結果画面での音量の欄 */
+#menu:not([hidden]) ~ #sound {
+  bottom: 16px;
+  border-radius: 99px;
+  background: #fffdf6;
+  box-shadow: 0 4px 0 rgb(20 50 80 / 28%);
+}
+
+#menu:not([hidden]) ~ #sound button {
+  border: 0;
+  border-radius: 99px;
+  background: #17324f;
+}
+
+#menu:not([hidden]) ~ #sound button:hover {
+  background: #2a4c72;
+}
+
+#menu:not([hidden]) ~ #sound input {
+  accent-color: #ffab1f;
+}
+
+#menu:not([hidden]) ~ #sound :focus-visible {
+  outline-color: #17324f;
+}
+
+/* 2列表示での、右の枠との重なり防止 */
+@media (min-width: 860px) {
+  #menu:not([hidden]) ~ #sound {
+    right: auto;
+    left: 16px;
   }
 }
