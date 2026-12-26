@@ -8,10 +8,11 @@ import {
   type MatchState,
   type PlayerInput,
 } from '../core/match';
-import { MAX_RUN_SPEED, MIN_NET_DISTANCE, RUN_ACCELERATION, type Point } from '../core/player';
+import { MIN_NET_DISTANCE, runPower, type Point, type Runner } from '../core/player';
 import type { Rng } from '../core/rng';
 import { other, servesFromRight, type Side } from '../core/score';
-import { MAX_LEVEL, MIN_LEVEL, isUnlocked, type ShotType } from '../core/shots';
+import { MAX_LEVEL, MIN_LEVEL, type ShotType } from '../core/shots';
+import { atStage, isUnlocked } from '../core/skills';
 
 const REACTION = { slowest: 1, fastest: 0.15 };
 const SERVE_WAIT = 1.2;
@@ -20,20 +21,25 @@ const IDEAL_HEIGHT = 1;
 const BODY_OFFSET = 0.6;
 const DECIDE_BEFORE = 0.35;
 const NET_AREA = 6;
+// 左右に振るときの中央からの距離。安定感の段階0と最大
+const WIDE = [1.8, 2.4] as const;
 
 type Intercept = { stand: Point; tick: number; late: boolean };
 
 // 止まるまでを含めた移動時間
-function runTime(distance: number): number {
-  const full = MAX_RUN_SPEED ** 2 / RUN_ACCELERATION;
-  return distance < full
-    ? 2 * Math.sqrt(distance / RUN_ACCELERATION)
-    : distance / MAX_RUN_SPEED + MAX_RUN_SPEED / RUN_ACCELERATION;
+function runTime(runner: Runner, distance: number): number {
+  const { speed, start, stop } = runPower(runner);
+  // 加速と減速にかかる、速さ1 m/sあたりの秒数
+  const change = 1 / start + 1 / stop;
+  return distance < (speed ** 2 * change) / 2
+    ? Math.sqrt(2 * distance * change)
+    : distance / speed + (speed * change) / 2;
 }
 
 // 打点の候補から、余裕を持って届く場所の選択
 function findIntercept(state: MatchState, side: Side, ball: MatchBall): Intercept | null {
-  const { position } = state.players[side];
+  const player = state.players[side];
+  const { position } = player;
   const end = endOf(side);
   const { points, bounces } = simulateFlight(ball, 2 - ball.bounces);
   const firstBounce = ball.bounces > 0 ? 0 : (bounces[0]?.step ?? 0);
@@ -53,7 +59,7 @@ function findIntercept(state: MatchState, side: Side, ball: MatchBall): Intercep
     for (const offset of [-BODY_OFFSET, BODY_OFFSET]) {
       const stand = { x: at.x + (dz / speed) * offset, z: at.z - (dx / speed) * offset };
       const distance = Math.hypot(stand.x - position.x, stand.z - position.z);
-      const slack = i / STEPS_PER_SECOND - runTime(distance);
+      const slack = i / STEPS_PER_SECOND - runTime(player, distance);
       const cost =
         Math.abs(at.y - IDEAL_HEIGHT) + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
       if (!best || cost < best.cost) {
@@ -64,13 +70,15 @@ function findIntercept(state: MatchState, side: Side, ball: MatchBall): Intercep
   return best?.intercept ?? null;
 }
 
-function moveTo(from: Point, to: Point): Point {
+function moveTo(runner: Runner, to: Point): Point {
+  const { position: from } = runner;
+  const power = runPower(runner);
   const dx = to.x - from.x;
   const dz = to.z - from.z;
   const distance = Math.hypot(dx, dz);
   if (distance < 0.04) return { x: 0, z: 0 };
   // 行き過ぎずに止まれる速さ
-  const speed = Math.min(1, Math.sqrt(1.6 * RUN_ACCELERATION * distance) / MAX_RUN_SPEED);
+  const speed = Math.min(1, Math.sqrt(1.6 * power.stop * distance) / power.speed);
   return { x: (dx / distance) * speed, z: (dz / distance) * speed };
 }
 
@@ -81,7 +89,6 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
   const growth = (level - MIN_LEVEL) / (MAX_LEVEL - MIN_LEVEL);
   // 球の遅い低レベルだけ大きく遅延
   const reaction = REACTION.fastest + (REACTION.slowest - REACTION.fastest) * (1 - growth) ** 2;
-  const can = (type: ShotType) => isUnlocked(type, level);
 
   let seenShot = 0;
   let seenAt = 0;
@@ -93,8 +100,9 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
   const home: Point = { x: 0, z: end * (HALF_LENGTH + 0.8) };
   const wait = (): PlayerInput => ({ move: { x: 0, z: 0 }, aim, shot: null });
 
-  function chooseServe(second: boolean): ShotType {
-    if (second) {
+  function chooseServe(state: MatchState): ShotType {
+    const can = (type: ShotType) => isUnlocked(type, state.players[side].skills);
+    if (state.secondServe) {
       if (can('kickServe')) return 'kickServe';
       return can('sliceServe') ? 'sliceServe' : 'flatServe';
     }
@@ -111,15 +119,17 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     const width = state.secondServe ? 0.5 : rng() < 0.5 ? 0.25 : 0.75;
     const toRight = servesFromRight(state.score) === (side === 0) ? -1 : 1;
     aim = { x: toRight * SINGLES_HALF_WIDTH * width, z: -end * 5.2 };
-    return { ...wait(), shot: chooseServe(state.secondServe) };
+    return { ...wait(), shot: chooseServe(state) };
   }
 
   function chooseStroke(state: MatchState, late: boolean): ShotType {
+    const { skills } = state.players[side];
+    const can = (type: ShotType) => isUnlocked(type, skills);
     const rival = state.players[other(side)].position;
     const rivalDepth = Math.abs(rival.z);
     // 相手から遠い側。中央にいるときは無作為
     const away = Math.abs(rival.x) > 0.7 ? -Math.sign(rival.x) : rng() < 0.5 ? -1 : 1;
-    const wide = away * (1.8 + growth * 1.2);
+    const wide = away * atStage(WIDE, skills.control);
 
     if (late) {
       aim = { x: 0, z: -end * 8.5 };
@@ -139,19 +149,19 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
   }
 
   function rally(state: MatchState, ball: MatchBall): PlayerInput {
-    const { position } = state.players[side];
+    const player = state.players[side];
     if (ball.shot !== seenShot) {
       seenShot = ball.shot;
       seenAt = state.tick;
       intercept = null;
       decided = false;
     }
-    if (ball.hitter === side) return { ...wait(), move: moveTo(position, home) };
+    if (ball.hitter === side) return { ...wait(), move: moveTo(player, home) };
     if (state.tick < seenAt + reaction * STEPS_PER_SECOND) return wait();
 
     intercept ??= findIntercept(state, side, ball);
     if (!intercept) return wait();
-    const move = moveTo(position, intercept.stand);
+    const move = moveTo(player, intercept.stand);
     if (decided || state.tick < intercept.tick - DECIDE_BEFORE * STEPS_PER_SECOND) {
       return { ...wait(), move };
     }

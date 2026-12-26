@@ -242,7 +242,7 @@ kbd {
 
 #hud .quit:hover,
 #dressing button:hover,
-#menu button:hover:not(:disabled) {
+#menu button:hover:not(:disabled, [aria-disabled='true']) {
   background: #2a4563;
 }
 
@@ -289,20 +289,72 @@ kbd {
   accent-color: #e6ff3f;
 }
 
-#menu .shots {
+#menu .skills h2 {
+  display: flex;
+  justify-content: space-between;
+}
+
+#menu .skills .left {
+  color: #a9b9ca;
+}
+
+#menu .skills .some {
+  color: #e6ff3f;
+}
+
+#menu .skills ul {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 6px;
-  margin: 14px 0 0;
+  margin: 0 0 6px;
   padding: 0;
   list-style: none;
 }
 
-#menu .shots li {
-  display: flex;
-  justify-content: space-between;
-  padding: 4px 8px;
+#menu .skills li {
+  display: grid;
+  grid-template-columns: 1fr auto 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 4px 10px;
   background: #18293d;
+}
+
+#menu .skills small {
+  display: block;
+  color: #a9b9ca;
+}
+
+#menu .skills .stage {
+  display: flex;
+  gap: 4px;
+}
+
+#menu .skills .stage i {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: #3d5876;
+}
+
+#menu .skills .stage .on {
+  background: #e6ff3f;
+}
+
+#menu .skills .learn {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+#menu .skills .shot {
+  grid-template-columns: 1fr 88px;
+  border-left: 5px solid var(--color);
+}
+
+#menu .skills .locked {
+  border-left-color: #4a5a6c;
+}
+
+#menu .skills button {
+  padding: 4px 8px;
 }
 
 #menu .opponents {
@@ -316,7 +368,8 @@ kbd {
   color: #a9b9ca;
 }
 
-#menu button:disabled {
+#menu button:disabled,
+#menu button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }

@@ -34,7 +34,7 @@ const bounceCues = ({ points, bounces }: Flight): { wait: number; cues: Cue[] }[
 export class Practice {
   private readonly state: PanelState = {
     shot: 'topspin',
-    level: 1,
+    power: 0,
     camera: 'behind',
     keepTrails: false,
   };
@@ -84,9 +84,9 @@ export class Practice {
   }
 
   private hit(): void {
-    const { shot, level } = this.state;
+    const { shot, power } = this.state;
     const from = hitPosition(shot);
-    const launch = aimShot(shot, level, from, clampAim(shot, from, this.aim));
+    const launch = aimShot(shot, power, from, clampAim(shot, from, this.aim));
     const flight = simulateFlight(launch, BOUNCES_SHOWN);
     const view = new ShotView(flight, SHOT_COLORS[shot]);
     this.shots.push({ view, bounces: bounceCues(flight) });

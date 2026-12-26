@@ -12,7 +12,8 @@ import {
   type Score,
   type Side,
 } from './score';
-import { SHOTS, isUnlocked, type ShotType } from './shots';
+import { SHOTS, type ShotType } from './shots';
+import { NEW_SKILLS, isUnlocked, type Skills } from './skills';
 import { hitBall } from './swing';
 import type { Vec3 } from './vec';
 
@@ -32,6 +33,7 @@ export type HitKind = 'stroke' | 'volley' | 'serve';
 
 export type Player = Body & {
   level: number;
+  skills: Skills;
   // 予約済みの球種。球が届いた瞬間に使用
   reserved: ShotType | null;
   // 直近に打った時刻と打ち方
@@ -106,17 +108,22 @@ function setUpServe(state: MatchState): MatchState {
   return { ...state, players: [place(0), place(1)], ball: null, phase: { name: 'serve', windup: null } };
 }
 
-export function createMatch(levels: [number, number], server: Side = 0): MatchState {
-  const player = (level: number): Player => ({
+export function createMatch(
+  levels: [number, number],
+  server: Side = 0,
+  skills: [Skills, Skills] = [NEW_SKILLS, NEW_SKILLS],
+): MatchState {
+  const player = (side: Side): Player => ({
     position: { x: 0, z: 0 },
     velocity: { x: 0, z: 0 },
-    level,
+    level: levels[side],
+    skills: skills[side],
     reserved: null,
     lastHit: null,
   });
   return setUpServe({
     tick: 0,
-    players: [player(levels[0]), player(levels[1])],
+    players: [player(0), player(1)],
     ball: null,
     phase: { name: 'serve', windup: null },
     score: NEW_SCORE,
@@ -143,7 +150,7 @@ function movePlayer(state: MatchState, side: Side, input: PlayerInput): Player {
 
 // 今その球種を選べるか
 export function accepts({ phase, players, server }: MatchState, side: Side, shot: ShotType): boolean {
-  if (!isUnlocked(shot, players[side].level)) return false;
+  if (!isUnlocked(shot, players[side].skills)) return false;
   const serving = phase.name === 'serve' && side === server;
   if (SHOTS[shot].serve) return serving && !phase.windup;
   return phase.name === 'rally' || (phase.name === 'serve' && !serving);
@@ -171,7 +178,7 @@ function launchBall(
   const launch = hitBall(
     {
       type,
-      level: player.level,
+      skills: player.skills,
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),

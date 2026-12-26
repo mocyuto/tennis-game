@@ -1,6 +1,7 @@
 import { findLanding, spinVector, type Launch } from './ball';
 import { HALF_LENGTH, SERVICE_LINE, SINGLES_HALF_WIDTH } from './court';
-import { SHOTS, speedAtLevel, type ShotType } from './shots';
+import { SHOTS, type ShotType } from './shots';
+import { atStage } from './skills';
 import { groundDistance, type Vec3 } from './vec';
 
 export type AimPoint = { x: number; z: number };
@@ -66,7 +67,8 @@ export function launchOf(
 // 狙った場所に落ちる打ち出しの計算
 export function aimShot(
   type: ShotType,
-  level: number,
+  // 球威の段階
+  stage: number,
   position: Vec3,
   aim: AimPoint,
   power = FULL_POWER,
@@ -122,7 +124,7 @@ export function aimShot(
       toRad(MIN_ANGLE),
       toRad(MAX_ANGLE),
     );
-  const fullSpeed = (speedAtLevel(launch.speedKmh, level) / 3.6) * power.speed;
+  const fullSpeed = (atStage(launch.speedKmh, stage) / 3.6) * power.speed;
   let speed = fullSpeed;
   let best = solveAt(speed);
   // ネットを越えるまで初速を落とす
@@ -134,7 +136,7 @@ export function aimShot(
   if (!best.clears) return solveByLoft(MAX_ANGLE);
   if (speed === fullSpeed) return best.launch;
 
-  // ネットを越えられる上限の初速の探索。レベル間の球速の逆転防止
+  // ネットを越えられる上限の初速の探索。段階間の球速の逆転防止
   let tooFast = speed / SLOWDOWN;
   for (let i = 0; i < 6; i++) {
     const mid = (speed + tooFast) / 2;

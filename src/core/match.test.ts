@@ -10,10 +10,11 @@ import {
   type MatchState,
   type PlayerInput,
 } from './match';
-import { addResult, parseProgress, xpToNext } from './progress';
+import { addResult, xpToNext } from './progress';
 import { seededRng, type Rng } from './rng';
+import { NEW_SKILLS, type Skills } from './skills';
 import { plan } from './swing';
-import type { Vec3 } from './vec';
+import { length, type Vec3 } from './vec';
 import { NEW_SCORE, pointLabel, winPoint, type Score, type Side } from './score';
 
 // ばらつきなし / 上振れで必ずアウト
@@ -75,9 +76,11 @@ describe('サーブ', () => {
   });
 
   it('覚えていないサーブは打てない', () => {
-    let state = createMatch([6, 6]);
-    state = step(state, [{ ...IDLE, shot: 'kickServe' }, IDLE], PERFECT);
+    const kick = { ...IDLE, shot: 'kickServe' as const };
+    const state = step(createMatch([10, 10]), [kick, IDLE], PERFECT);
     expect(state.phase).toEqual({ name: 'serve', windup: null });
+    const learned = createMatch([10, 10], 0, [{ ...NEW_SKILLS, shots: ['kickServe'] }, NEW_SKILLS]);
+    expect(step(learned, [kick, IDLE], PERFECT).phase).toMatchObject({ windup: { type: 'kickServe' } });
   });
 
   it('選べない球種は受け付けない', () => {
@@ -101,8 +104,8 @@ describe('サーブ', () => {
 });
 
 describe('返球', () => {
-  const rally = (receiver: PlayerInput, z: number, level = 5) => {
-    const start = createMatch([5, level]);
+  const rally = (receiver: PlayerInput, z: number, skills = NEW_SKILLS) => {
+    const start = createMatch([5, 5], 0, [NEW_SKILLS, skills]);
     const x = -3.3;
     start.players[1] = { ...start.players[1], position: { x, z } };
     return run(start, () => [SERVE, receiver], PERFECT, (s) => paused(s) || s.shots === 2);
@@ -125,7 +128,9 @@ describe('返球', () => {
   });
 
   it('覚えていない球種は予約できない', () => {
-    expect(rally({ ...IDLE, shot: 'drop' }, -HALF_LENGTH - 1, 4).state.shots).toBe(1);
+    const drop: PlayerInput = { ...IDLE, shot: 'drop' };
+    expect(rally(drop, -HALF_LENGTH - 1).state.shots).toBe(1);
+    expect(rally(drop, -HALF_LENGTH - 1, { ...NEW_SKILLS, shots: ['drop'] }).state.shots).toBe(2);
   });
 
   it('サーブはバウンド前に打てない', () => {
@@ -134,7 +139,8 @@ describe('返球', () => {
   });
 
   it('ネット前ではボレーになる', () => {
-    const start = createMatch([5, 5]);
+    const skills: Skills = { ...NEW_SKILLS, power: 2 };
+    const start = createMatch([5, 5], 0, [skills, skills]);
     const back = { ...IDLE, shot: 'topspin' as const, aim: { x: 0, z: 9 } };
     const { state } = run(
       start,
@@ -147,6 +153,28 @@ describe('返球', () => {
       (s) => paused(s) || s.shots === 3,
     );
     expect(state.players[0].lastHit?.kind).toBe('volley');
+  });
+});
+
+describe('スキル', () => {
+  it('球威を上げるとサーブが速くなる', () => {
+    const serveSpeed = (power: number) => {
+      const start = createMatch([10, 10], 0, [{ ...NEW_SKILLS, power }, NEW_SKILLS]);
+      const { state } = run(start, () => [SERVE, IDLE], () => 0.5, (s) => s.shots === 1);
+      return length(state.ball!.velocity) * 3.6;
+    };
+    expect(serveSpeed(5)).toBeGreaterThan(serveSpeed(0) * 1.8);
+  });
+
+  it('足の速さを上げると同じ時間で遠くまで動く', () => {
+    const start = createMatch([10, 10], 0, [NEW_SKILLS, { ...NEW_SKILLS, speed: 5 }]);
+    const slow = createMatch([10, 10]);
+    const moved = (state: MatchState) => {
+      const from = state.players[1].position.x;
+      for (let i = 0; i < 120; i++) state = step(state, [IDLE, { ...IDLE, move: { x: 1, z: 0 } }], PERFECT);
+      return state.players[1].position.x - from;
+    };
+    expect(moved(start)).toBeGreaterThan(moved(slow) * 1.25);
   });
 });
 
@@ -178,13 +206,30 @@ describe('途中の球', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'point', winner: 0, reason: 'net' });
   });
 
+  it.each([[0, 1.8], [5, 2.4]])('CPUが左右に振る幅は、レベルでなく安定感で決まる: 安定感%i', (control, width) => {
+    for (const level of [1, 10]) {
+      // 相手はベースライン付近
+      let state = flying(0, { x: 0, y: 1, z: 11 }, { x: 0, y: 6, z: -17 }, { x: 0, z: -12.7 });
+      state.players[0].position = { x: 2, z: 12 };
+      state.players[1].skills = { ...NEW_SKILLS, control };
+      const cpu = createCpu(1, level, PERFECT);
+      let input = cpu(state);
+      for (let i = 0; i < 400 && !input.shot; i++) {
+        state = step(state, [IDLE, input], PERFECT);
+        input = cpu(state);
+      }
+      expect(input.shot).toBe('topspin');
+      expect(input.aim.x).toBeCloseTo(-width);
+    }
+  });
+
   it('CPUは反応前にバウンドした浅いボレーも半分以上返す', () => {
     const rng = seededRng(2);
     let returned = 0;
     for (let i = 0; i < 40; i++) {
       const { position, velocity } = plan({
         type: 'topspin',
-        level: 5,
+        skills: { power: 2, control: 2 },
         position: { x: 0, y: 1.2, z: 2 },
         aim: { x: ((i % 5) - 2) / 2, z: -4 },
         moving: 0,
@@ -224,26 +269,16 @@ describe('CPU同士の試合', () => {
 });
 
 describe('成長', () => {
-  it('経験値でレベルが上がり、球種を覚える', () => {
-    expect(addResult({ level: 1, xp: 0 }, false)).toEqual({
-      progress: { level: 2, xp: 0 },
+  it('経験値でレベルが上がり、振り分けは残る', () => {
+    const skills: Skills = { ...NEW_SKILLS, power: 1 };
+    expect(addResult({ level: 1, xp: 0, skills: NEW_SKILLS }, false)).toEqual({
+      progress: { level: 2, xp: 0, skills: NEW_SKILLS },
       gained: 50,
-      unlocked: ['lob'],
     });
-    expect(addResult({ level: 4, xp: 150 }, true)).toMatchObject({
-      progress: { level: 5, xp: 50 },
-      unlocked: ['drop'],
-    });
-    expect(addResult({ level: 9, xp: 400 }, true).progress).toEqual({ level: 10, xp: 0 });
-    expect(addResult({ level: 10, xp: 0 }, true).gained).toBe(0);
-  });
-
-  it('壊れた保存データを受け付けない', () => {
-    expect(parseProgress({ level: 3, xp: 20 })).toEqual({ level: 3, xp: 20 });
-    for (const bad of [null, 5, {}, { level: 11, xp: 0 }, { level: 2.5, xp: 0 }, { level: '3', xp: 0 },
-      { level: 2, xp: xpToNext(2) }, { level: 2, xp: -1 }, { level: NaN, xp: 0 }]) {
-      expect(parseProgress(bad)).toBeNull();
-    }
+    expect(addResult({ level: 4, xp: 150, skills }, true).progress).toEqual({ level: 5, xp: 50, skills });
+    expect(addResult({ level: 9, xp: 400, skills }, true).progress).toEqual({ level: 10, xp: 0, skills });
+    expect(addResult({ level: 10, xp: 0, skills }, true).gained).toBe(0);
+    expect(xpToNext(1)).toBe(50);
   });
 });
 

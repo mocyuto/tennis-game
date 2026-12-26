@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { parseProgress, xpToNext } from './progress';
+import { seededRng } from './rng';
+import { MAX_LEVEL } from './shots';
+import {
+  ABILITIES,
+  LEARNABLE_SHOTS,
+  MAX_STAGE,
+  NEW_SKILLS,
+  isUnlocked,
+  pointsLeft,
+  raiseSkill,
+  randomSkills,
+  type SkillChoice,
+  type Skills,
+} from './skills';
+
+const raise = (level: number, ...choices: SkillChoice[]) =>
+  choices.reduce<Skills>((skills, choice) => raiseSkill(level, skills, choice), NEW_SKILLS);
+
+describe('振り分け', () => {
+  it('1レベル上がるごとに1ポイント使える', () => {
+    expect(pointsLeft(1, NEW_SKILLS)).toBe(0);
+    expect(raise(1, 'speed')).toEqual(NEW_SKILLS);
+    const skills = raise(3, 'speed', 'drop', 'power');
+    expect(skills).toEqual({ ...NEW_SKILLS, speed: 1, shots: ['drop'] });
+    expect(pointsLeft(3, skills)).toBe(0);
+    expect(pointsLeft(4, skills)).toBe(1);
+  });
+
+  it('最大段階と覚えた球種にはポイントを使わない', () => {
+    const skills = raise(10, ...Array<SkillChoice>(7).fill('stop'), 'lob', 'lob', 'topspin');
+    expect(skills).toEqual({ ...NEW_SKILLS, stop: MAX_STAGE, shots: ['lob'] });
+    expect(pointsLeft(10, skills)).toBe(3);
+  });
+
+  it('最初から使えるのは3球種', () => {
+    expect(LEARNABLE_SHOTS).toEqual(['lob', 'drop', 'sliceServe', 'kickServe']);
+    expect(isUnlocked('topspin', NEW_SKILLS)).toBe(true);
+    expect(isUnlocked('lob', NEW_SKILLS)).toBe(false);
+    expect(isUnlocked('lob', raise(2, 'lob'))).toBe(true);
+  });
+
+  it('CPUの振り分けは範囲内で全ポイントを使い、試合ごとに違う', () => {
+    const rng = seededRng(1);
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const level = (i % MAX_LEVEL) + 1;
+      const skills = randomSkills(level, rng);
+      expect(pointsLeft(level, skills)).toBe(0);
+      expect(Math.max(...ABILITIES.map((ability) => skills[ability]))).toBeLessThanOrEqual(MAX_STAGE);
+      expect(new Set(skills.shots).size).toBe(skills.shots.length);
+      if (level === MAX_LEVEL) seen.add(JSON.stringify(skills));
+    }
+    expect(seen.size).toBeGreaterThan(10);
+  });
+});
+
+describe('保存データの検証', () => {
+  it('保存した内容を読み戻せる', () => {
+    const progress = { level: 4, xp: 20, skills: raise(4, 'control', 'kickServe') };
+    expect(parseProgress(JSON.parse(JSON.stringify(progress)))).toEqual(progress);
+  });
+
+  it('スキルのない保存データは、レベルに見合うポイントが未使用になる', () => {
+    const progress = parseProgress({ level: 6, xp: 20 })!;
+    expect(progress).toEqual({ level: 6, xp: 20, skills: NEW_SKILLS });
+    expect(pointsLeft(progress.level, progress.skills)).toBe(5);
+  });
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['配列', []],
+    ['項目の不足', { speed: 1, shots: [] }],
+    ['負の段階', { ...NEW_SKILLS, speed: -1 }],
+    ['最大を超える段階', { ...NEW_SKILLS, speed: 6 }],
+    ['整数でない段階', { ...NEW_SKILLS, power: 1.5 }],
+    ['文字列の段階', { ...NEW_SKILLS, power: '1' }],
+    ['ポイントの使いすぎ', { ...NEW_SKILLS, speed: 5, power: 5 }],
+    ['配列でない球種', { ...NEW_SKILLS, shots: 'lob' }],
+    ['知らない球種', { ...NEW_SKILLS, shots: ['smash'] }],
+    ['最初から使える球種', { ...NEW_SKILLS, shots: ['topspin'] }],
+    ['球種の重複', { ...NEW_SKILLS, shots: ['lob', 'lob'] }],
+  ])('スキルが壊れていても、レベルは残して未振り分けに戻す: %s', (_, skills) => {
+    expect(parseProgress({ level: 10, xp: 0, skills })).toEqual({ level: 10, xp: 0, skills: NEW_SKILLS });
+  });
+
+  it('壊れたレベルと経験値を受け付けない', () => {
+    for (const bad of [null, 5, {}, { level: 11, xp: 0 }, { level: 2.5, xp: 0 }, { level: '3', xp: 0 },
+      { level: 2, xp: xpToNext(2) }, { level: 2, xp: -1 }, { level: NaN, xp: 0 }]) {
+      expect(parseProgress(bad)).toBeNull();
+    }
+  });
+});

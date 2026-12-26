@@ -7,6 +7,7 @@ import { HALF_LENGTH } from './core/court';
 import { SERVE_HEIGHT, accepts, createMatch, step, type MatchState, type PlayerInput } from './core/match';
 import { addResult } from './core/progress';
 import type { ShotType } from './core/shots';
+import { randomSkills } from './core/skills';
 import { createCpu, type Controller } from './cpu/cpu';
 import { Dressing } from './dressing';
 import { Controls } from './input/controls';
@@ -31,7 +32,17 @@ const controls = new Controls(canvas);
 const sound = new Sound();
 const matchView = new MatchView(scene);
 const hud = new Hud(element('hud'), showMenu);
-const menu = new Menu(element('menu'), startMatch, () => show('practice'), () => show('dressing'));
+const menu = new Menu(
+  element('menu'),
+  startMatch,
+  () => show('practice'),
+  () => show('dressing'),
+  showMenu,
+  (next) => {
+    progress = next;
+    return saveProgress(progress);
+  },
+);
 const practice = new Practice(element('panel'), scene, controls, sound, showMenu);
 const dressing = new Dressing(element('dressing'), scene, () => {
   showMenu();
@@ -65,7 +76,10 @@ function showMenu(): void {
 }
 
 function startMatch(opponentLevel: number): void {
-  const state = createMatch([progress.level, opponentLevel]);
+  const state = createMatch([progress.level, opponentLevel], 0, [
+    progress.skills,
+    randomSkills(opponentLevel, Math.random),
+  ]);
   match = { state, previous: state, cpu: createCpu(1, opponentLevel, Math.random), behind: 0 };
   matchView.setLooks([dressing.look, rivalLook(dressing.look, Math.random)]);
   show('match');

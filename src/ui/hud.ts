@@ -1,6 +1,7 @@
 import type { MatchEvent, MatchState } from '../core/match';
 import { pointLabel, type Side } from '../core/score';
-import { SHOTS, isUnlocked, type ShotType } from '../core/shots';
+import type { ShotType } from '../core/shots';
+import { isUnlocked, type Skills } from '../core/skills';
 import { SHOT_COLORS } from '../render/style';
 import { SERVES, SHOT_LABELS, SLOT_KEYS, STROKES } from './labels';
 
@@ -47,7 +48,7 @@ export class Hud {
 
   render(state: MatchState): void {
     const serving = state.phase.name === 'serve' && state.server === 0;
-    const { level, reserved } = state.players[0];
+    const { skills, reserved } = state.players[0];
     const { name } = state.phase;
     const key = JSON.stringify([state.score, state.server, state.secondServe, name, reserved]);
     if (key === this.shown) return;
@@ -61,7 +62,7 @@ export class Hud {
       row.querySelector('.points')!.textContent = pointLabel(state.score, side);
     });
     this.root.querySelector('.shots')!.replaceChildren(
-      ...(serving ? SERVES : STROKES).map((type, i) => this.shotItem(type, i, level, type === reserved)),
+      ...(serving ? SERVES : STROKES).map((type, i) => this.shotItem(type, i, skills, type === reserved)),
     );
     if (state.phase.name === 'serve') {
       const second = state.secondServe ? 'セカンドサーブ' : '';
@@ -69,14 +70,14 @@ export class Hud {
     }
   }
 
-  private shotItem(type: ShotType, slot: number, level: number, active: boolean): HTMLElement {
+  private shotItem(type: ShotType, slot: number, skills: Skills, active: boolean): HTMLElement {
     const item = document.createElement('li');
-    const unlocked = isUnlocked(type, level);
+    const unlocked = isUnlocked(type, skills);
     item.style.setProperty('--color', SHOT_COLORS[type]);
     item.classList.toggle('locked', !unlocked);
     item.classList.toggle('active', active);
     const key = document.createElement('kbd');
-    key.textContent = unlocked ? SLOT_KEYS[slot]! : `Lv${SHOTS[type].unlockLevel}で習得`;
+    key.textContent = unlocked ? SLOT_KEYS[slot]! : '未習得';
     item.append(SHOT_LABELS[type], key);
     return item;
   }

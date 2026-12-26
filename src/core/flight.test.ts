@@ -3,6 +3,7 @@ import { aimShot, clampAim, depthOf, type AimPoint } from './aim';
 import { simulateFlight, summarizeFlight } from './ball';
 import { HALF_LENGTH } from './court';
 import { SHOT_TYPES, type ShotType } from './shots';
+import { MAX_STAGE } from './skills';
 import { groundDistance, length, type Vec3 } from './vec';
 
 const BASELINE = (y: number): Vec3 => ({ x: 0, y, z: HALF_LENGTH });
@@ -19,27 +20,27 @@ const CASES: Record<ShotType, Case> = {
   kickServe: { type: 'kickServe', from: SERVE(2.7), aim: { x: -2, z: -5.6 } },
 };
 
-function play({ type, from, aim }: Case, level: number) {
-  const launch = aimShot(type, level, from, aim);
+function play({ type, from, aim }: Case, power: number) {
+  const launch = aimShot(type, power, from, aim);
   const flight = simulateFlight(launch, 2);
   return { launch, flight, kmh: length(launch.velocity) * 3.6, ...summarizeFlight(flight) };
 }
 
 describe('設計書の試算との一致', () => {
-  // [球種, レベル, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
+  // [球種, 球威の段階, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
   it.each<[ShotType, number, number, number, number]>([
-    ['topspin', 1, 72, 2.29, 10.3],
-    ['topspin', 10, 120, 1.14, 12.94],
-    ['slice', 1, 65, 0.61, 3.6],
-    ['slice', 10, 88, 0.29, 3.58],
-    ['lob', 10, 65, 3.33, 6.65],
-    ['drop', 10, 37, 0.3, 1.29],
-    ['flatServe', 1, 85, 1.25, 10.18],
-    ['flatServe', 10, 185, 1.33, 20.01],
-    ['sliceServe', 10, 165, 0.72, 13.22],
-    ['kickServe', 10, 140, 1.83, 17.44],
-  ])('%s Lv%i', (type, level, kmh, height, distance) => {
-    const result = play(CASES[type], level);
+    ['topspin', 0, 72, 2.29, 10.3],
+    ['topspin', 5, 120, 1.14, 12.94],
+    ['slice', 0, 65, 0.61, 3.6],
+    ['slice', 5, 88, 0.29, 3.58],
+    ['lob', 5, 65, 3.33, 6.65],
+    ['drop', 5, 37, 0.3, 1.29],
+    ['flatServe', 0, 85, 1.25, 10.18],
+    ['flatServe', 5, 185, 1.33, 20.01],
+    ['sliceServe', 5, 165, 0.72, 13.22],
+    ['kickServe', 5, 140, 1.83, 17.44],
+  ])('%s 球威%i', (type, power, kmh, height, distance) => {
+    const result = play(CASES[type], power);
     expect(Math.abs(result.kmh - kmh)).toBeLessThan(1);
     expect(Math.abs(result.bounceHeight / height - 1)).toBeLessThan(0.05);
     expect(Math.abs(result.bounceDistance / distance - 1)).toBeLessThan(0.05);
@@ -48,15 +49,15 @@ describe('設計書の試算との一致', () => {
 
 describe('球種の違い', () => {
   it('トップスピンはスライスより高く跳ねて伸びる', () => {
-    const topspin = play(CASES.topspin, 5);
-    const slice = play(CASES.slice, 5);
+    const topspin = play(CASES.topspin, 2);
+    const slice = play(CASES.slice, 2);
     expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 2);
     expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 2);
   });
 
   // 打点から着地点への直線に対し、2バウンド目が右なら正
   const drift = (type: ShotType) => {
-    const [first, second] = play(CASES[type], 5).flight.bounces.map((b) => b.position);
+    const [first, second] = play(CASES[type], 2).flight.bounces.map((b) => b.position);
     const { from } = CASES[type];
     const a = { x: first!.x - from.x, z: first!.z - from.z };
     const b = { x: second!.x - first!.x, z: second!.z - first!.z };
@@ -71,13 +72,13 @@ describe('球種の違い', () => {
 
 describe('狙い', () => {
   it.each([...Object.values(CASES), { ...CASES.drop, from: BASELINE(0.9) }])('$type は狙える範囲のどこでもネットを越えて届く', ({ type, from }) => {
-    for (const level of [1, 10]) {
+    for (const power of [0, MAX_STAGE]) {
       for (const x of [-9, 0, 9]) {
         for (const z of [0, -4, -8, -99]) {
           const aim = clampAim(type, from, { x, z });
-          const flight = simulateFlight(aimShot(type, level, from, aim), 1);
+          const flight = simulateFlight(aimShot(type, power, from, aim), 1);
           const landing = flight.bounces[0]!.position;
-          const label = `Lv${level} (${aim.x}, ${aim.z})`;
+          const label = `球威${power} (${aim.x}, ${aim.z})`;
           expect(groundDistance(landing, { ...aim, y: 0 }), label).toBeLessThan(0.1);
           expect(flight.netClearance, label).toBeGreaterThan(0);
         }
@@ -88,11 +89,11 @@ describe('狙い', () => {
   it.each<[ShotType, AimPoint]>([
     ['flatServe', { x: -4, z: -4 }],
     ['slice', { x: 2, z: -6 }],
-  ])('%s は浅く狙ってもレベル順に球速が下がらない', (type, aim) => {
+  ])('%s は浅く狙っても球威の段階順に球速が下がらない', (type, aim) => {
     let previous = 0;
-    for (let level = 1; level <= 10; level++) {
-      const { kmh } = play({ ...CASES[type], aim }, level);
-      expect(kmh, `Lv${level}`).toBeGreaterThan(previous - 0.2);
+    for (let power = 0; power <= MAX_STAGE; power++) {
+      const { kmh } = play({ ...CASES[type], aim }, power);
+      expect(kmh, `球威${power}`).toBeGreaterThan(previous - 0.2);
       previous = kmh;
     }
   });
@@ -108,15 +109,15 @@ describe('狙い', () => {
     }
   });
 
-  it('不正なレベルでも計算が終わる', () => {
+  it('不正な段階でも計算が終わる', () => {
     expect(() => aimShot('topspin', NaN, BASELINE(1), { x: 0, z: -9 })).not.toThrow();
   });
 
   it('奥側からも同じように打てる', () => {
-    const near = play(CASES.kickServe, 5).flight.bounces[1]!.position;
+    const near = play(CASES.kickServe, 2).flight.bounces[1]!.position;
     const mirrored = play(
       { type: 'kickServe', from: { x: -0.8, y: 2.7, z: -HALF_LENGTH }, aim: { x: 2, z: 5.6 } },
-      5,
+      2,
     ).flight.bounces[1]!.position;
     expect(mirrored.x).toBeCloseTo(-near.x, 3);
     expect(mirrored.z).toBeCloseTo(-near.z, 3);

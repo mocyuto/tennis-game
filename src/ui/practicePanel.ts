@@ -1,4 +1,5 @@
-import { MAX_LEVEL, MIN_LEVEL, SHOT_TYPES, type ShotType } from '../core/shots';
+import { SHOT_TYPES, type ShotType } from '../core/shots';
+import { MAX_STAGE } from '../core/skills';
 import { SHOT_COLORS } from '../render/style';
 import { SHOT_LABELS } from './labels';
 
@@ -6,7 +7,7 @@ export type CameraMode = 'behind' | 'side';
 
 export type PanelState = {
   shot: ShotType;
-  level: number;
+  power: number;
   camera: CameraMode;
   keepTrails: boolean;
 };
@@ -30,8 +31,8 @@ export class PracticePanel {
           </button>`,
         ).join('')}
       </div>
-      <label>レベル <output></output>
-        <input type="range" name="level" min="${MIN_LEVEL}" max="${MAX_LEVEL}" />
+      <label>球威の段階 <output></output>
+        <input type="range" name="power" min="0" max="${MAX_STAGE}" />
       </label>
       <label class="check"><input type="checkbox" name="side" />横から見る</label>
       <label class="check"><input type="checkbox" name="keep" />弾道を残して比べる</label>
@@ -48,8 +49,8 @@ export class PracticePanel {
       button.addEventListener('click', () => this.update({ shot: button.dataset.shot as ShotType }));
     }
     this.find('.close').addEventListener('click', onClose);
-    const level = this.input('level');
-    level.addEventListener('input', () => this.update({ level: level.valueAsNumber }));
+    const power = this.input('power');
+    power.addEventListener('input', () => this.update({ power: power.valueAsNumber }));
     const side = this.input('side');
     side.addEventListener('change', () => this.update({ camera: side.checked ? 'side' : 'behind' }));
     const keep = this.input('keep');
@@ -70,12 +71,12 @@ export class PracticePanel {
   }
 
   private render(): void {
-    const { shot, level, camera, keepTrails } = this.state;
+    const { shot, power, camera, keepTrails } = this.state;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-shot]')) {
       button.setAttribute('aria-pressed', String(button.dataset.shot === shot));
     }
-    this.find('output').textContent = String(level);
-    this.input('level').value = String(level);
+    this.find('output').textContent = String(power);
+    this.input('power').value = String(power);
     this.input('side').checked = camera === 'side';
     this.input('keep').checked = keepTrails;
   }
