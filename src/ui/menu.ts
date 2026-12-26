@@ -3,6 +3,8 @@ import { MAX_LEVEL, MIN_LEVEL } from '../core/shots';
 import type { Score } from '../core/score';
 import { createSkillPanel } from './skillPanel';
 
+const TITLE = 'テニスゲーム';
+
 const OPPONENTS = [
   { offset: -1, label: '1低い相手' },
   { offset: 0, label: '同じ相手' },
@@ -36,21 +38,31 @@ export class Menu {
   showStart(progress: Progress): void {
     const { level } = progress;
     this.open(`
-      <h1>テニスゲーム</h1>
-      ${levelBar(progress)}
-      <div class="skill-slot"></div>
-      <h2>CPUと試合（3ゲーム先取）</h2>
-      ${this.opponentButtons(level)}
-      <h2>操作</h2>
-      <dl>
-        <dt>移動</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd>
-        <dt>コース</dt><dd>マウスを左右に動かす</dd>
-        <dt>打つ</dt><dd>クリック、または <kbd>1</kbd>〜<kbd>4</kbd></dd>
-        <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>
-      </dl>
-      <p>球が届く前に押しておくと、足元の輪に入ったところで打ちます。輪が白いとき（止まっているとき）はミスしにくく、オレンジのときはミスしやすくなります。止まって打つには、球の少し手前でキーを離します。間に合わないときはスライスが安全です。</p>
-      <button type="button" class="dress">キャラクター</button>
-      <button type="button" class="practice">弾道の確認</button>
+      <h1 class="title" aria-label="${TITLE}">${[...TITLE].map((c) => `<span aria-hidden="true">${c}</span>`).join('')}</h1>
+      <div class="panels">
+        <section>
+          ${levelBar(progress)}
+        </section>
+        <section>
+          <h2>CPUと試合（3ゲーム先取）</h2>
+          ${this.opponentButtons(level)}
+        </section>
+        <div class="skill-slot"></div>
+        <section>
+          <h2>操作</h2>
+          <dl>
+            <dt>移動</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd>
+            <dt>コース</dt><dd>マウスを左右に動かす</dd>
+            <dt>打つ</dt><dd>クリック、または <kbd>1</kbd>〜<kbd>4</kbd></dd>
+            <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>
+          </dl>
+          <p>球が届く前に押しておくと、足元の輪に入ったところで打ちます。輪が白いとき（止まっているとき）はミスしにくく、オレンジのときはミスしやすくなります。止まって打つには、球の少し手前でキーを離します。間に合わないときはスライスが安全です。</p>
+        </section>
+      </div>
+      <div class="more">
+        <button type="button" class="dress">キャラクター</button>
+        <button type="button" class="practice">弾道の確認</button>
+      </div>
     `, progress);
     this.root.querySelector('.dress')!.addEventListener('click', this.onDress);
     this.root.querySelector('.practice')!.addEventListener('click', this.onPractice);
@@ -67,14 +79,20 @@ export class Menu {
     const { won, score, progress, gained, levelsUp, saved } = result;
     this.open(`
       <h1>${won ? '勝ち' : '負け'}　${score.games[0]} - ${score.games[1]}</h1>
-      ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp}得ました</p>` : ''}
-      ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
-      ${levelBar(progress)}
-      ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルが元に戻ります。</p>'}
-      <div class="skill-slot"></div>
-      <h2>次の試合</h2>
-      ${this.opponentButtons(progress.level)}
-      <button type="button" class="back">最初の画面へ</button>
+      <div class="panels">
+        <section>
+          ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp}得ました</p>` : ''}
+          ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
+          ${levelBar(progress)}
+          ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルが元に戻ります。</p>'}
+        </section>
+        <section>
+          <h2>次の試合</h2>
+          ${this.opponentButtons(progress.level)}
+        </section>
+        <div class="skill-slot"></div>
+      </div>
+      <div class="more"><button type="button" class="back">最初の画面へ</button></div>
     `, progress);
     this.root.querySelector('.back')!.addEventListener('click', this.onBack);
   }

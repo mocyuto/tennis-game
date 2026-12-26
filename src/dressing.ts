@@ -7,7 +7,7 @@ import { loadLook, saveLook } from './save/storage';
 import { LookPanel } from './ui/lookPanel';
 
 const STAND_Z = 14;
-const STILL: Motion = {
+export const STILL: Motion = {
   forward: 0,
   right: 0,
   ball: null,
