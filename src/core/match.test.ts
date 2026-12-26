@@ -273,7 +273,7 @@ describe('CPU同士の試合', () => {
     let predicted: Vec3 | null = null;
     let landed = 0;
     let netted = 0;
-    for (let i = 0; i < 120 * 60 * 40 && state.phase.name !== 'over'; i++) {
+    for (let i = 0; i < 120 * 60 * 60 && state.phase.name !== 'over'; i++) {
       state = step(state, [cpus[0](state), cpus[1](state)], rng);
       for (const event of state.events) {
         if (event.kind === 'hit') predicted = predictLanding(state.ball!);
@@ -284,6 +284,7 @@ describe('CPU同士の試合', () => {
         expect(predictLanding(state.ball)).toBeNull();
       }
     }
+    expect(state.phase.name).toBe('over');
     expect(landed).toBeGreaterThan(50);
     expect(netted).toBeGreaterThan(0);
   });

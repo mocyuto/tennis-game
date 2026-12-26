@@ -15,7 +15,7 @@ import { SHOT_LABELS } from './labels';
 
 const ABILITY_LABELS: Record<Ability, { name: string; effect: string }> = {
   speed: { name: '足の速さ', effect: '速く走れる' },
-  power: { name: '球威', effect: '球が速くなる。安定感が低いとミスも増えやすい' },
+  power: { name: '球威', effect: '球が速く、スライスは低く滑る。安定感が低いとミスも増えやすい' },
   stop: { name: 'ストップ', effect: '走っている状態からすぐ止まれる' },
   control: { name: '安定感', effect: 'ミスが減る' },
 };
