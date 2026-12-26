@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, STEPS_PER_SECOND } from '../core/ball';
 import { HALF_LENGTH } from '../core/court';
-import { REACH, SERVE_HEIGHT, endOf, timeOf, type MatchState } from '../core/match';
+import { REACH, SERVE_HEIGHT, endOf, predictLanding, timeOf, type MatchState } from '../core/match';
 import { runRatio, type Point } from '../core/player';
 import type { Side } from '../core/score';
 import type { ShotType } from '../core/shots';
@@ -41,6 +41,11 @@ export class MatchView {
   private winner: Side | null = null;
   private readonly ballShadow = disc(BALL_RADIUS * BALL_SCALE * 1.3, '#000000', 0.55, 0.018);
   private readonly bounceMark = disc(0.16, '#ffffff', 0.9, 0.016);
+  // 相手の球の落下予測点
+  private readonly landing = new THREE.Mesh(
+    new THREE.RingGeometry(0.24, 0.36, 32),
+    new THREE.MeshBasicMaterial(),
+  );
   private readonly ball = new THREE.Mesh(
     new THREE.SphereGeometry(BALL_RADIUS * BALL_SCALE, 16, 12),
     new THREE.MeshBasicMaterial({ color: '#e6ff3f' }),
@@ -55,12 +60,15 @@ export class MatchView {
 
   constructor(private readonly scene: CourtScene) {
     this.reach.rotation.x = -Math.PI / 2;
+    this.landing.rotation.x = -Math.PI / 2;
+    this.landing.add(new THREE.Mesh(new THREE.CircleGeometry(0.08, 20), new THREE.MeshBasicMaterial()));
     this.characters = this.createCharacters([DEFAULT_LOOK, DEFAULT_LOOK]);
     this.root.add(
       this.trail.object,
       this.ball,
       this.ballShadow,
       this.bounceMark,
+      this.landing,
       this.reach,
       ...this.playerShadows,
     );
@@ -88,6 +96,7 @@ export class MatchView {
   private reset(): void {
     this.trail.clear();
     this.bounceMark.visible = false;
+    this.landing.visible = false;
     this.hits = [null, null];
     this.winner = null;
   }
@@ -103,7 +112,12 @@ export class MatchView {
         };
         this.trail.begin(position, SHOT_COLORS[type]);
         this.bounceMark.visible = false;
+        const at = player === 1 && state.ball ? predictLanding(state.ball) : null;
+        this.landing.visible = at !== null;
+        if (at) this.landing.position.set(at.x, 0.017, at.z);
+        this.landing.material.color.set(SHOT_COLORS[type]);
       }
+      if (event.kind === 'bounce') this.landing.visible = false;
       if (event.kind === 'bounce' && state.ball?.bounces === 1) {
         this.bounceMark.position.set(event.position.x, 0.016, event.position.z);
         const material = this.bounceMark.material as THREE.MeshBasicMaterial;
@@ -207,7 +221,9 @@ export class MatchView {
   // 自分の後方上からの追従
   private moveCamera(seconds: number): void {
     const { camera } = this.scene;
-    const depth = Math.max(this.focus.z, 9);
+    // 前に出ているときも、背後の落下予測点が映る位置まで後退
+    const landing = this.landing.visible ? Math.min(this.landing.position.z - 1.5, 12) : 0;
+    const depth = Math.max(this.focus.z, 9, landing);
     const position = new THREE.Vector3(this.focus.x * 0.45, 7.2, depth + 11);
     camera.position.lerp(position, 1 - Math.exp(-seconds * 4));
     camera.lookAt(camera.position.x * 0.6, 0.4, camera.position.z - 21);
