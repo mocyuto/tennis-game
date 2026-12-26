@@ -7,6 +7,9 @@ export type ShotType =
   | 'sliceServe'
   | 'kickServe';
 
+// 全レベル共通の値、または (Lv1, Lv10) の値
+type ByLevel = number | readonly [number, number];
+
 export type ShotSpec = {
   serve: boolean;
   // 初速固定 (Lv1, Lv10 の km/h) または打ち出し角度固定 (度)
@@ -15,8 +18,8 @@ export type ShotSpec = {
   topRpm: number;
   sideRpm: number;
   bounce: {
-    vertical: number;
-    forward: number;
+    vertical: ByLevel;
+    forward: ByLevel;
     // 横への跳ね (m/s)。正で打者から見て右
     sideways: number;
   };
@@ -43,7 +46,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     launch: { speedKmh: [65, 88] },
     topRpm: -1800,
     sideRpm: 0,
-    bounce: { vertical: 0.5, forward: 0.5, sideways: 0 },
+    bounce: { vertical: [0.75, 0.6], forward: [0.5, 0.75], sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 0.8, speed: 0.02 },
     moving: { error: 0.6, slowdown: 0.1 },
     unlockLevel: 1,
@@ -103,8 +106,10 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
 export const MIN_LEVEL = 1;
 export const MAX_LEVEL = 10;
 
-export function speedAtLevel([min, max]: readonly [number, number], level: number): number {
-  return min + ((max - min) * (level - MIN_LEVEL)) / (MAX_LEVEL - MIN_LEVEL);
+export function valueAtLevel(value: ByLevel, level: number): number {
+  if (typeof value === 'number') return value;
+  const [first, last] = value;
+  return first + ((last - first) * (level - MIN_LEVEL)) / (MAX_LEVEL - MIN_LEVEL);
 }
 
 export const SHOT_TYPES = Object.keys(SHOTS) as ShotType[];

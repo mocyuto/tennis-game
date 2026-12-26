@@ -29,9 +29,10 @@ describe('設計書の試算との一致', () => {
   // [球種, レベル, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
   it.each<[ShotType, number, number, number, number]>([
     ['topspin', 1, 72, 2.29, 10.3],
-    ['topspin', 10, 120, 1.14, 12.94],
-    ['slice', 1, 65, 0.61, 3.6],
-    ['slice', 10, 88, 0.29, 3.58],
+    ['topspin', 10, 120, 1.16, 13],
+    ['slice', 1, 65, 1.32, 5.22],
+    ['slice', 5, 75, 0.75, 5.88],
+    ['slice', 10, 88, 0.41, 6.36],
     ['lob', 10, 65, 3.33, 6.65],
     ['drop', 10, 37, 0.3, 1.29],
     ['flatServe', 1, 85, 1.25, 10.18],
@@ -47,11 +48,31 @@ describe('設計書の試算との一致', () => {
 });
 
 describe('球種の違い', () => {
-  it('トップスピンはスライスより高く跳ねて伸びる', () => {
-    const topspin = play(CASES.topspin, 5);
-    const slice = play(CASES.slice, 5);
-    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 2);
-    expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 2);
+  it.each([1, 5, 10])('Lv%iのトップスピンはスライスより高く跳ねて伸びる', (level) => {
+    const topspin = play(CASES.topspin, level);
+    const slice = play(CASES.slice, level);
+    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 1.5);
+    expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 1.5);
+  });
+
+  const straight = (type: ShotType, level: number, hold: number) =>
+    play({ type, from: BASELINE(0.9), aim: { x: 0, z: -depthOf(type, hold) } }, level);
+
+  it.each([1, 5, 10])('Lv%iのスライスはドロップの2倍以上伸びる', (level) => {
+    for (const hold of [0, 1]) {
+      const slice = straight('slice', level, hold);
+      const drop = straight('drop', level, hold);
+      expect(slice.bounceDistance, `長押し ${hold}`).toBeGreaterThan(drop.bounceDistance * 2);
+    }
+  });
+
+  it.each([0, 1])('スライスはレベルが上がるほど低く伸びる (長押し %i)', (hold) => {
+    for (let level = 2; level <= 10; level++) {
+      const before = straight('slice', level - 1, hold);
+      const after = straight('slice', level, hold);
+      expect(after.bounceHeight, `Lv${level}`).toBeLessThan(before.bounceHeight);
+      expect(after.bounceDistance, `Lv${level}`).toBeGreaterThan(before.bounceDistance);
+    }
   });
 
   // 打点から着地点への直線に対し、2バウンド目が右なら正

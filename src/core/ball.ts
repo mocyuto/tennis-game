@@ -1,5 +1,5 @@
 import { netHeightAt } from './court';
-import { SHOTS, type ShotType } from './shots';
+import { SHOTS, valueAtLevel, type ShotType } from './shots';
 import { add, cross, groundDistance, length, lerp, scale, type Vec3 } from './vec';
 
 export const STEPS_PER_SECOND = 120;
@@ -16,6 +16,8 @@ const SPIN_KEPT_AFTER_BOUNCE = 0.5;
 
 export type Ball = {
   type: ShotType;
+  // 打った人のレベル
+  level: number;
   position: Vec3;
   velocity: Vec3;
   // 回転軸の向きと速さ (rad/s)
@@ -23,7 +25,7 @@ export type Ball = {
   bounces: number;
 };
 
-export type Launch = Pick<Ball, 'type' | 'position' | 'velocity' | 'spin'>;
+export type Launch = Pick<Ball, 'type' | 'level' | 'position' | 'velocity' | 'spin'>;
 
 export type Flight = {
   // 1ステップごとの位置。先頭が打点
@@ -60,13 +62,15 @@ function acceleration(velocity: Vec3, spin: Vec3): Vec3 {
 
 function bounce(ball: Ball, position: Vec3): Ball {
   const { vertical, forward, sideways } = SHOTS[ball.type].bounce;
+  const up = valueAtLevel(vertical, ball.level);
+  const ahead = valueAtLevel(forward, ball.level);
   const v = ball.velocity;
   // 横への跳ねは最初のバウンドのみ
   const side = scale(cross(heading(v), UP), ball.bounces === 0 ? sideways : 0);
   return {
     ...ball,
     position,
-    velocity: add({ x: v.x * forward, y: -v.y * vertical, z: v.z * forward }, side),
+    velocity: add({ x: v.x * ahead, y: -v.y * up, z: v.z * ahead }, side),
     spin: scale({ ...ball.spin, y: 0 }, SPIN_KEPT_AFTER_BOUNCE),
     bounces: ball.bounces + 1,
   };

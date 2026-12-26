@@ -55,6 +55,7 @@ export type Phase =
 export type ShotEvent = {
   player: Side;
   type: ShotType;
+  level: number;
   time: number;
   position: Vec3;
   velocity: Vec3;

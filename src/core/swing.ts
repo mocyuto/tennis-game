@@ -48,7 +48,8 @@ export function scatter(launch: Launch, swing: Swing, rng: Rng): Launch {
   const speed = length(v) * (1 + gaussian(rng) * error.speed * scale);
   const angle = Math.asin(v.y / length(v)) + gaussian(rng) * error.angleDeg * degrees;
   const turn = Math.atan2(v.x, v.z) + gaussian(rng) * error.turnDeg * degrees;
-  return launchOf(swing.type, launch.position, speed, angle, turn, swing.volley ? VOLLEY.spin : 1);
+  const spinScale = swing.volley ? VOLLEY.spin : 1;
+  return launchOf(swing.type, swing.level, launch.position, speed, angle, turn, spinScale);
 }
 
 export const hitBall = (swing: Swing, rng: Rng): Launch => scatter(plan(swing), swing, rng);

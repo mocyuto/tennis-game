@@ -29,7 +29,7 @@ function run(
   until: (state: MatchState) => boolean,
 ) {
   const events: MatchEvent[] = [];
-  for (let i = 0; i < 120 * 60 * 40 && !until(state); i++) {
+  for (let i = 0; i < 120 * 60 * 60 && !until(state); i++) {
     state = step(state, inputs(state), rng);
     events.push(...state.events);
   }
@@ -109,8 +109,8 @@ describe('返球', () => {
   };
 
   it('予約しておくと届いた瞬間に打つ', () => {
-    const { state } = rally({ ...IDLE, shot: 'topspin', aim: { x: 0, z: 8 } }, -HALF_LENGTH - 1);
-    expect(state.ball).toMatchObject({ type: 'topspin', hitter: 1, serve: false });
+    const { state } = rally({ ...IDLE, shot: 'topspin', aim: { x: 0, z: 8 } }, -HALF_LENGTH - 1, 3);
+    expect(state.ball).toMatchObject({ type: 'topspin', level: 3, hitter: 1, serve: false });
     expect(state.players[1].lastHit?.kind).toBe('stroke');
   });
 
@@ -159,6 +159,7 @@ describe('途中の球', () => {
     start.players[hitter === 0 ? 1 : 0].position = rival;
     start.ball = {
       type: 'topspin',
+      level: 5,
       position: from,
       velocity,
       spin: spinVector('topspin', velocity),
