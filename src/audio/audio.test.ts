@@ -39,7 +39,7 @@ describe('試合の音', () => {
     const expected = { hit: 0, net: 0, applause: 0 };
     const actual = { hit: 0, net: 0, applause: 0, bounce: 0, result: 0, click: 0 };
     let bounceEvents = 0;
-    for (let i = 0; i < 120 * 60 * 40 && state.phase.name !== 'over'; i++) {
+    for (let i = 0; i < 120 * 60 * 60 && state.phase.name !== 'over'; i++) {
       const previous = state;
       state = step(state, [cpus[0](state), cpus[1](state)], rng);
       for (const cue of matchCues(previous, state)) actual[cue.kind]++;

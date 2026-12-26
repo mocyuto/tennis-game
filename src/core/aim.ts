@@ -49,6 +49,8 @@ const FULL_POWER: Power = { speed: 1, spin: 1 };
 
 export function launchOf(
   type: ShotType,
+  // 球威の段階
+  stage: number,
   position: Vec3,
   speed: number,
   angle: number,
@@ -61,7 +63,7 @@ export function launchOf(
     y: speed * Math.sin(angle),
     z: flat * Math.cos(turn),
   };
-  return { type, position, velocity, spin: spinVector(type, velocity, spinScale) };
+  return { type, power: stage, position, velocity, spin: spinVector(type, velocity, spinScale) };
 }
 
 // 狙った場所に落ちる打ち出しの計算
@@ -109,7 +111,7 @@ export function aimShot(
   const solveByLoft = (startDeg: number): Launch => {
     for (let deg = startDeg; ; deg += ANGLE_STEP) {
       const result = solve(
-        (speed, turn) => launchOf(type, position, speed, toRad(deg), turn, power.spin),
+        (speed, turn) => launchOf(type, stage, position, speed, toRad(deg), turn, power.spin),
         MIN_SPEED,
         MAX_SPEED,
       );
@@ -120,7 +122,7 @@ export function aimShot(
 
   const solveAt = (speed: number) =>
     solve(
-      (angle, turn) => launchOf(type, position, speed, angle, turn, power.spin),
+      (angle, turn) => launchOf(type, stage, position, speed, angle, turn, power.spin),
       toRad(MIN_ANGLE),
       toRad(MAX_ANGLE),
     );

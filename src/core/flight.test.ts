@@ -30,9 +30,9 @@ describe('設計書の試算との一致', () => {
   // [球種, 球威の段階, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
   it.each<[ShotType, number, number, number, number]>([
     ['topspin', 0, 72, 2.29, 10.3],
-    ['topspin', 5, 120, 1.14, 12.94],
-    ['slice', 0, 65, 0.61, 3.6],
-    ['slice', 5, 88, 0.29, 3.58],
+    ['topspin', 5, 120, 1.16, 13],
+    ['slice', 0, 65, 1.32, 5.22],
+    ['slice', 5, 88, 0.41, 6.36],
     ['lob', 5, 65, 3.33, 6.65],
     ['drop', 5, 37, 0.3, 1.29],
     ['flatServe', 0, 85, 1.25, 10.18],
@@ -48,11 +48,31 @@ describe('設計書の試算との一致', () => {
 });
 
 describe('球種の違い', () => {
-  it('トップスピンはスライスより高く跳ねて伸びる', () => {
-    const topspin = play(CASES.topspin, 2);
-    const slice = play(CASES.slice, 2);
-    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 2);
-    expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 2);
+  it.each([0, 2, 5])('球威%iのトップスピンはスライスより高く跳ねて伸びる', (power) => {
+    const topspin = play(CASES.topspin, power);
+    const slice = play(CASES.slice, power);
+    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 1.5);
+    expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 1.5);
+  });
+
+  const straight = (type: ShotType, power: number, hold: number) =>
+    play({ type, from: BASELINE(0.9), aim: { x: 0, z: -depthOf(type, hold) } }, power);
+
+  it.each([0, 2, 5])('球威%iのスライスはドロップの2倍以上伸びる', (power) => {
+    for (const hold of [0, 1]) {
+      const slice = straight('slice', power, hold);
+      const drop = straight('drop', power, hold);
+      expect(slice.bounceDistance, `長押し ${hold}`).toBeGreaterThan(drop.bounceDistance * 2);
+    }
+  });
+
+  it.each([0, 1])('スライスは球威が上がるほど低く伸びる (長押し %i)', (hold) => {
+    for (let power = 1; power <= MAX_STAGE; power++) {
+      const before = straight('slice', power - 1, hold);
+      const after = straight('slice', power, hold);
+      expect(after.bounceHeight, `球威${power}`).toBeLessThan(before.bounceHeight);
+      expect(after.bounceDistance, `球威${power}`).toBeGreaterThan(before.bounceDistance);
+    }
   });
 
   // 打点から着地点への直線に対し、2バウンド目が右なら正

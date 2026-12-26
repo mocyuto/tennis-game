@@ -7,6 +7,9 @@ export type ShotType =
   | 'sliceServe'
   | 'kickServe';
 
+// 共通の値、または球威の段階0と最大の値
+export type ByStage = number | readonly [number, number];
+
 export type ShotSpec = {
   serve: boolean;
   // 初速固定 (球威の段階0と最大の km/h) または打ち出し角度固定 (度)
@@ -15,8 +18,8 @@ export type ShotSpec = {
   topRpm: number;
   sideRpm: number;
   bounce: {
-    vertical: number;
-    forward: number;
+    vertical: ByStage;
+    forward: ByStage;
     // 横への跳ね (m/s)。正で打者から見て右
     sideways: number;
   };
@@ -44,7 +47,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     launch: { speedKmh: [65, 88] },
     topRpm: -1800,
     sideRpm: 0,
-    bounce: { vertical: 0.5, forward: 0.5, sideways: 0 },
+    bounce: { vertical: [0.75, 0.6], forward: [0.5, 0.75], sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 0.8, speed: 0.02 },
     moving: { error: 0.6, slowdown: 0.1 },
     basic: true,

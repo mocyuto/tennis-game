@@ -1,5 +1,5 @@
 import type { Rng } from './rng';
-import { MIN_LEVEL, SHOTS, SHOT_TYPES, type ShotType } from './shots';
+import { MIN_LEVEL, SHOTS, SHOT_TYPES, type ByStage, type ShotType } from './shots';
 
 export const MAX_STAGE = 5;
 // 足の速さ、球威、ストップ、安定感
@@ -14,8 +14,11 @@ export const NEW_SKILLS: Skills = { speed: 0, power: 0, stop: 0, control: 0, sho
 export const LEARNABLE_SHOTS = SHOT_TYPES.filter((type) => !SHOTS[type].basic);
 
 // 段階0と最大段階の値からの補間
-export const atStage = ([from, to]: readonly [number, number], stage: number): number =>
-  from + ((to - from) * stage) / MAX_STAGE;
+export function atStage(value: ByStage, stage: number): number {
+  if (typeof value === 'number') return value;
+  const [from, to] = value;
+  return from + ((to - from) * stage) / MAX_STAGE;
+}
 
 export const isUnlocked = (type: ShotType, { shots }: Skills): boolean =>
   SHOTS[type].basic || shots.includes(type);
