@@ -5,6 +5,7 @@ import { HALF_LENGTH } from './court';
 import {
   accepts,
   createMatch,
+  predictLanding,
   step,
   type MatchEvent,
   type MatchState,
@@ -216,6 +217,28 @@ describe('CPU同士の試合', () => {
     const { score, phase } = play([level, level], 3);
     expect(Math.max(...score.games)).toBe(3);
     expect(phase).toMatchObject({ winner: score.games[0] === 3 ? 0 : 1 });
+  });
+
+  it('落下予測点は実際の着地点と一致し、ネットにかかる球では出ない', () => {
+    const rng = seededRng(5);
+    const cpus = [createCpu(0, 10, rng), createCpu(1, 10, rng)] as const;
+    let state = createMatch([10, 10]);
+    let predicted: Vec3 | null = null;
+    let landed = 0;
+    let netted = 0;
+    for (let i = 0; i < 120 * 60 * 40 && state.phase.name !== 'over'; i++) {
+      state = step(state, [cpus[0](state), cpus[1](state)], rng);
+      for (const event of state.events) {
+        if (event.kind === 'hit') predicted = predictLanding(state.ball!);
+        if (event.kind !== 'bounce' || state.ball?.bounces !== 1) continue;
+        if (state.ball.touchedNet) netted++;
+        else landed++;
+        expect(predicted).toEqual(state.ball.touchedNet ? null : event.position);
+        expect(predictLanding(state.ball)).toBeNull();
+      }
+    }
+    expect(landed).toBeGreaterThan(50);
+    expect(netted).toBeGreaterThan(0);
   });
 
   it('同じ乱数なら同じ結果になる', () => {

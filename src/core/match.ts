@@ -25,6 +25,8 @@ export const SERVE_HEIGHT = 2.7;
 const SERVE_WINDUP = 0.6;
 const PAUSE_AFTER_FAULT = 1.3;
 const PAUSE_AFTER_POINT = 2;
+// 着地点の計算を打ち切る秒数
+const LONGEST_FLIGHT = 10;
 
 export type PlayerInput = { move: Point; aim: AimPoint; shot: ShotType | null };
 
@@ -211,6 +213,17 @@ function moveBall(ball: MatchBall): MatchBall {
     spin: { x: 0, y: 0, z: 0 },
     touchedNet: true,
   };
+}
+
+// 飛んでいる球の最初の着地点。ネットにかかる球やバウンド後はnull
+export function predictLanding(ball: MatchBall): Vec3 | null {
+  if (ball.bounces > 0) return null;
+  for (let i = 0; i < LONGEST_FLIGHT * STEPS_PER_SECOND; i++) {
+    ball = moveBall(ball);
+    if (ball.touchedNet) return null;
+    if (ball.bounces > 0) return ball.position;
+  }
+  return null;
 }
 
 const distanceTo = (ball: MatchBall, player: Player) =>
