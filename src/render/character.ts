@@ -122,6 +122,8 @@ function finishPose({ type, kind, at }: Hit): Pose {
       return { ...base, twist: side * 15, lean: -4, armYaw: side * 5, armPitch: 160, elbow: 12, racket: 0 };
     case 'drop':
       return { ...base, twist: side * 5, crouch: 0.08, armYaw: side * -20, armPitch: 65, elbow: 25, racket: 45 };
+    case 'flat':
+      return { ...base, twist: side * 55, lean: 20, armYaw: side * 50, armPitch: 80, elbow: 35, racket: 15 };
     default:
       return { ...base, twist: side * 48, armYaw: side * 62, armPitch: 128, elbow: 75, racket: 10 };
   }

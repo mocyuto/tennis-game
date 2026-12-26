@@ -20,6 +20,7 @@ const HITS: Record<ShotType, HitVoice> = {
   slice: { body: 250, bodyTime: 0.06, snap: 1300, snapLevel: 0.35, brush: [5200, 2600], brushTime: 0.16, brushLevel: 0.5, level: 0.8 },
   lob: { body: 210, bodyTime: 0.16, snap: 900, snapLevel: 0.4, brush: [900, 1500], brushTime: 0.08, brushLevel: 0.15, level: 0.9 },
   drop: { body: 430, bodyTime: 0.045, snap: 1100, snapLevel: 0.2, brush: [3600, 2400], brushTime: 0.09, brushLevel: 0.3, level: 0.6 },
+  flat: { body: 300, bodyTime: 0.1, snap: 2300, snapLevel: 1.05, brush: [2200, 2200], brushTime: 0.03, brushLevel: 0.15, level: 1 },
   flatServe: { body: 280, bodyTime: 0.12, snap: 2600, snapLevel: 1.3, brush: [2600, 2600], brushTime: 0.03, brushLevel: 0.2, level: 1.1 },
   sliceServe: { body: 300, bodyTime: 0.09, snap: 2200, snapLevel: 0.9, brush: [5600, 3000], brushTime: 0.15, brushLevel: 0.5, level: 1 },
   kickServe: { body: 370, bodyTime: 0.11, snap: 1900, snapLevel: 0.9, brush: [1400, 4600], brushTime: 0.13, brushLevel: 0.5, level: 1 },

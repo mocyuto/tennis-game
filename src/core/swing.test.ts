@@ -13,6 +13,7 @@ const TARGETS: Partial<Record<ShotType, { z: number; y: number; aim: AimPoint }>
   slice: { z: HALF_LENGTH, y: 0.9, aim: DEEP },
   lob: { z: HALF_LENGTH, y: 0.9, aim: { x: 1.5, z: -9.8 } },
   drop: { z: 6, y: 0.9, aim: { x: 1.5, z: -2.8 } },
+  flat: { z: HALF_LENGTH, y: 1.5, aim: DEEP },
 };
 
 function missRate(swing: Swing, count = 3000): number {
@@ -65,6 +66,10 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
     ['lob', 0, 5, 5, 28],
     ['drop', 0, 0, 22, 48],
     ['drop', 0, 5, 10, 36],
+    ['flat', 0, 0, 12, 41],
+    ['flat', 5, 0, 8, 33],
+    ['flat', 0, 5, 3, 26],
+    ['flat', 5, 5, 2, 15],
   ])('%s 球威%i 安定感%i 停止%i%% 全速%i%%', (type, power, control, still, running) => {
     expect(Math.abs(missRate(stroke(type, power, control, 0)) - still)).toBeLessThan(4);
     expect(Math.abs(missRate(stroke(type, power, control, 1)) - running)).toBeLessThan(4);
@@ -82,6 +87,15 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
     expect(Math.abs(at({ x: -3.9, z: -6.1 }) - edge)).toBeLessThan(4);
   });
 
+  it.each([2, 5])('球威%iのフラットは、打点が高いほどミスしにくい', (power) => {
+    const at = (y: number) => {
+      const swing = stroke('flat', power, 0, 0);
+      return missRate({ ...swing, position: { ...swing.position, y } });
+    };
+    expect(at(1.8)).toBeLessThan(at(1.3));
+    expect(at(1.3)).toBeLessThan(at(0.9));
+  });
+
   it('球威を上げてもロブのミス率は変わらない', () => {
     expect(missRate(stroke('lob', 5, 2, 0))).toBe(missRate(stroke('lob', 0, 2, 0)));
   });
@@ -90,6 +104,23 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
     const aim = { x: -2.05, z: -5 };
     expect(missRate(serve('flatServe', 0, 0, aim, true))).toBeLessThan(20);
   });
+});
+
+it('フラットは打てるどの打点からもネットを越えて狙いに届く', () => {
+  for (const power of [0, 5]) {
+    for (const z of [0.7, 1.5, 4, 8, 17]) {
+      for (const y of [1.3, 2, 2.7]) {
+        for (const aim of [{ x: 0, z: -6.5 }, { x: 3.8, z: -10.3 }]) {
+          const { position, netClearance } = findLanding(
+            plan({ ...stroke('flat', power, 0, 0), position: { x: -2, y, z }, aim }),
+          );
+          const label = `球威${power} z=${z} y=${y} 深さ${-aim.z}`;
+          expect(netClearance, label).toBeGreaterThan(0);
+          expect(Math.hypot(position.x - aim.x, position.z - aim.z), label).toBeLessThan(0.3);
+        }
+      }
+    }
+  }
 });
 
 describe('ボレー', () => {

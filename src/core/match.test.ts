@@ -3,6 +3,8 @@ import { createCpu } from '../cpu/cpu';
 import { spinVector } from './ball';
 import { HALF_LENGTH } from './court';
 import {
+  FLAT_HEIGHT,
+  MAX_CONTACT_HEIGHT,
   accepts,
   createMatch,
   predictLanding,
@@ -22,6 +24,7 @@ import { NEW_SCORE, pointLabel, winPoint, type Score, type Side } from './score'
 const PERFECT: Rng = () => 0;
 const WILD: Rng = () => 0.99999;
 const IDLE: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: -2, z: -5 }, shot: null };
+const FLAT: Skills = { ...NEW_SKILLS, shots: ['flat'] };
 const SERVE: PlayerInput = { ...IDLE, shot: 'flatServe' };
 
 function run(
@@ -91,6 +94,8 @@ describe('サーブ', () => {
     expect(accepts(start, 0, 'topspin')).toBe(false);
     expect(accepts(start, 1, 'topspin')).toBe(true);
     expect(accepts(start, 1, 'lob')).toBe(false);
+    expect(accepts(start, 1, 'flat')).toBe(false);
+    expect(accepts(createMatch([1, 1], 0, [NEW_SKILLS, FLAT]), 1, 'flat')).toBe(true);
     const windup = step(start, [SERVE, IDLE], PERFECT);
     expect(accepts(windup, 0, 'flatServe')).toBe(false);
     const { state } = run(windup, () => [IDLE, IDLE], PERFECT, paused);
@@ -225,6 +230,47 @@ describe('途中の球', () => {
     }
   });
 
+  // 高く弾む相手のトップスピンを、立つ深さを変えて打つ
+  const returnHigh = (z: number, shot: 'flat' | 'topspin') => {
+    const { position, velocity } = plan({
+      type: 'topspin',
+      skills: { power: 0, control: 0 },
+      position: { x: 0, y: 1, z: -HALF_LENGTH },
+      aim: { x: 0, z: 9 },
+      moving: 0,
+      volley: false,
+      secondServe: false,
+    });
+    const start = flying(1, position, velocity, { x: 0.5, z });
+    start.players[0].skills = FLAT;
+    const input = { ...IDLE, shot, aim: { x: 0, z: -9.5 } };
+    const { events } = run(start, () => [input, IDLE], () => 0.5, (s) => paused(s) || s.shots === 2);
+    const hit = events.find((event) => event.kind === 'hit');
+    return hit?.kind === 'hit' ? hit.hit : null;
+  };
+
+  it('フラットは、バウンド後の打点が高いときだけ打てて、低ければトップスピンになる', () => {
+    const types = new Set<string>();
+    for (let z = 9.6; z < 17; z += 0.4) {
+      const flat = returnHigh(z, 'flat')!;
+      const { y } = flat.position;
+      types.add(flat.type);
+      expect(flat.type, `打点 ${y}`).toBe(y >= FLAT_HEIGHT ? 'flat' : 'topspin');
+      expect(y).toBeLessThanOrEqual(MAX_CONTACT_HEIGHT);
+      // 低い打点では、トップスピンを選んだときと同じ球
+      if (y < FLAT_HEIGHT) expect(flat).toEqual(returnHigh(z, 'topspin'));
+    }
+    expect(types.size).toBe(2);
+  });
+
+  it('高い打点でも、ボレーではフラットにならない', () => {
+    const start = flying(1, { x: 0, y: 1.8, z: -6 }, { x: 0, y: 2.5, z: 20 }, { x: 0.5, z: 3 });
+    start.players[0].skills = FLAT;
+    const { state } = run(start, () => [{ ...IDLE, shot: 'flat' }, IDLE], () => 0.5, (s) => paused(s) || s.shots === 2);
+    expect(state.players[0].lastHit?.kind).toBe('volley');
+    expect(state.ball!.type).toBe('topspin');
+  });
+
   it('CPUは反応前にバウンドした浅いボレーも半分以上返す', () => {
     const rng = seededRng(2);
     let returned = 0;
@@ -287,6 +333,31 @@ describe('CPU同士の試合', () => {
     expect(state.phase.name).toBe('over');
     expect(landed).toBeGreaterThan(50);
     expect(netted).toBeGreaterThan(0);
+  });
+
+  it('CPUは、覚えていればバウンド後の高い打点でだけフラットを打つ', () => {
+    const rng = seededRng(6);
+    const cpus = [createCpu(0, 5, rng), createCpu(1, 5, rng)] as const;
+    let state = createMatch([5, 5], 0, [FLAT, NEW_SKILLS]);
+    let flats = 0;
+    for (let i = 0; i < 120 * 60 * 60 && state.phase.name !== 'over'; i++) {
+      const bounces = state.ball?.bounces;
+      const inputs: [PlayerInput, PlayerInput] = [cpus[0](state), cpus[1](state)];
+      for (const side of [0, 1] as const) {
+        const { shot } = inputs[side];
+        // 未習得の球種を選ぶと、打たずに見送り
+        if (shot) expect(accepts(state, side, shot), shot).toBe(true);
+      }
+      state = step(state, inputs, rng);
+      for (const event of state.events) {
+        if (event.kind !== 'hit' || event.hit.type !== 'flat') continue;
+        flats++;
+        expect(event.hit.player).toBe(0);
+        expect(event.hit.position.y).toBeGreaterThanOrEqual(FLAT_HEIGHT);
+        expect(bounces).toBe(1);
+      }
+    }
+    expect(flats).toBeGreaterThan(5);
   });
 
   it('同じ乱数なら同じ結果になる', () => {

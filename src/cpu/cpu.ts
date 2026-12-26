@@ -2,6 +2,7 @@ import type { AimPoint } from '../core/aim';
 import { STEPS_PER_SECOND, simulateFlight } from '../core/ball';
 import { HALF_LENGTH, SERVICE_LINE, SINGLES_HALF_WIDTH } from '../core/court';
 import {
+  FLAT_HEIGHT,
   MAX_CONTACT_HEIGHT,
   endOf,
   type MatchBall,
@@ -17,6 +18,9 @@ import { atStage, isUnlocked } from '../core/skills';
 const REACTION = { slowest: 1, fastest: 0.15 };
 const SERVE_WAIT = 1.2;
 const IDEAL_HEIGHT = 1;
+// フラットを狙うときの打点の高さと割合
+const FLAT_IDEAL_HEIGHT = 1.5;
+const FLAT_RATE = 0.35;
 // 球の通り道から体までの横の距離
 const BODY_OFFSET = 0.6;
 const DECIDE_BEFORE = 0.35;
@@ -24,7 +28,7 @@ const NET_AREA = 6;
 // 左右に振るときの中央からの距離。安定感の段階0と最大
 const WIDE = [1.8, 2.4] as const;
 
-type Intercept = { stand: Point; tick: number; late: boolean };
+type Intercept = { stand: Point; tick: number; late: boolean; flat: boolean };
 
 // 止まるまでを含めた移動時間
 function runTime(runner: Runner, distance: number): number {
@@ -37,7 +41,12 @@ function runTime(runner: Runner, distance: number): number {
 }
 
 // 打点の候補から、余裕を持って届く場所の選択
-function findIntercept(state: MatchState, side: Side, ball: MatchBall): Intercept | null {
+function findIntercept(
+  state: MatchState,
+  side: Side,
+  ball: MatchBall,
+  idealHeight: number,
+): Intercept | null {
   const player = state.players[side];
   const { position } = player;
   const end = endOf(side);
@@ -61,9 +70,10 @@ function findIntercept(state: MatchState, side: Side, ball: MatchBall): Intercep
       const distance = Math.hypot(stand.x - position.x, stand.z - position.z);
       const slack = i / STEPS_PER_SECOND - runTime(player, distance);
       const cost =
-        Math.abs(at.y - IDEAL_HEIGHT) + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
+        Math.abs(at.y - idealHeight) + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
       if (!best || cost < best.cost) {
-        best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0 } };
+        const flat = !beforeBounce && at.y >= FLAT_HEIGHT;
+        best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0, flat } };
       }
     }
   }
@@ -122,7 +132,7 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     return { ...wait(), shot: chooseServe(state) };
   }
 
-  function chooseStroke(state: MatchState, late: boolean): ShotType {
+  function chooseStroke(state: MatchState, { late, flat }: Intercept): ShotType {
     const { skills } = state.players[side];
     const can = (type: ShotType) => isUnlocked(type, skills);
     const rival = state.players[other(side)].position;
@@ -130,6 +140,7 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     // 相手から遠い側。中央にいるときは無作為
     const away = Math.abs(rival.x) > 0.7 ? -Math.sign(rival.x) : rng() < 0.5 ? -1 : 1;
     const wide = away * atStage(WIDE, skills.control);
+    const fast = flat && can('flat') ? 'flat' : 'topspin';
 
     if (late) {
       aim = { x: 0, z: -end * 8.5 };
@@ -138,14 +149,14 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     if (rivalDepth < NET_AREA) {
       const lob = can('lob') && rng() < 0.5;
       aim = lob ? { x: away, z: -end * 9.8 } : { x: away * 3.1, z: -end * 8 };
-      return lob ? 'lob' : 'topspin';
+      return lob ? 'lob' : fast;
     }
     if (can('drop') && rivalDepth > HALF_LENGTH + 1.5 && rng() < 0.2) {
       aim = { x: away * 2, z: -end * 2.8 };
       return 'drop';
     }
     aim = { x: wide, z: -end * 9 };
-    return 'topspin';
+    return fast;
   }
 
   function rally(state: MatchState, ball: MatchBall): PlayerInput {
@@ -159,14 +170,17 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     if (ball.hitter === side) return { ...wait(), move: moveTo(player, home) };
     if (state.tick < seenAt + reaction * STEPS_PER_SECOND) return wait();
 
-    intercept ??= findIntercept(state, side, ball);
+    if (!intercept) {
+      const high = isUnlocked('flat', player.skills) && rng() < FLAT_RATE;
+      intercept = findIntercept(state, side, ball, high ? FLAT_IDEAL_HEIGHT : IDEAL_HEIGHT);
+    }
     if (!intercept) return wait();
     const move = moveTo(player, intercept.stand);
     if (decided || state.tick < intercept.tick - DECIDE_BEFORE * STEPS_PER_SECOND) {
       return { ...wait(), move };
     }
     decided = true;
-    return { move, shot: chooseStroke(state, intercept.late), aim };
+    return { move, shot: chooseStroke(state, intercept), aim };
   }
 
   return (state) => {

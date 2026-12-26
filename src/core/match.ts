@@ -20,6 +20,8 @@ import type { Vec3 } from './vec';
 export const REACH = 1.3;
 export const MAX_CONTACT_HEIGHT = 2.7;
 const LOW_BALL = 0.3;
+// フラットで打てる打点の高さの下限
+export const FLAT_HEIGHT = 1.3;
 // ネットを越えて打つのを防ぐ、打点とネットの最小距離
 const MIN_CONTACT_DEPTH = 0.2;
 export const SERVE_HEIGHT = 2.7;
@@ -167,6 +169,10 @@ function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType
   if (shot && !SHOTS[shot].serve && accepts(state, side, shot)) return shot;
   return players[side].reserved;
 }
+
+// 実際に打つ球種。フラットは、打点が低いかボレーならトップスピン
+const shotAt = (type: ShotType, kind: HitKind, height: number): ShotType =>
+  type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
 
 function launchBall(
   state: MatchState,
@@ -317,7 +323,8 @@ function stepRally(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
   const { reserved } = state.players[receiver];
   if (reserved && canHit(ball, next, state.players[receiver], endOf(receiver))) {
     const kind = ball.bounces === 0 ? 'volley' : 'stroke';
-    return launchBall(state, receiver, reserved, kind, ball.position, inputs[receiver].aim, rng);
+    const type = shotAt(reserved, kind, ball.position.y);
+    return launchBall(state, receiver, type, kind, ball.position, inputs[receiver].aim, rng);
   }
   if (next.bounces === ball.bounces) return { ...state, ball: next };
   const bounced: MatchState = {
