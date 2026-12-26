@@ -1,0 +1,91 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCpu } from '../cpu/cpu';
+import { createMatch, step, type MatchState } from '../core/match';
+import { seededRng } from '../core/rng';
+import { bounceCue, hitCue, matchCues, type Cue } from './cues';
+import { DEFAULT_SETTINGS, loadSettings, parseSettings, saveSettings } from './settings';
+
+const level = (cue: Cue | undefined) => (cue && 'level' in cue ? cue.level : 0);
+const pan = (cue: Cue | undefined) => (cue && 'pan' in cue ? cue.pan : 0);
+const hit = (x: number, z: number, speed: number) =>
+  hitCue('topspin', { x, y: 1, z }, { x: 0, y: 0, z: speed });
+
+describe('音の強さと位置', () => {
+  it('球速が速いほど強い', () => {
+    expect(level(hit(0, 11, 40))).toBeGreaterThan(level(hit(0, 11, 20)));
+  });
+
+  it('遠い側は小さい', () => {
+    expect(level(hit(0, -11, 30))).toBeLessThan(level(hit(0, 11, 30)) * 0.6);
+  });
+
+  it('左右の位置に応じて振り分ける', () => {
+    expect(pan(hit(-3, 0, 30))).toBeLessThan(0);
+    expect(pan(hit(3, 0, 30))).toBeGreaterThan(0);
+    expect(Math.abs(pan(hit(50, 0, 30)))).toBeLessThanOrEqual(1);
+  });
+
+  it('転がる球の細かい接地は鳴らさない', () => {
+    expect(bounceCue({ x: 0, y: 0, z: 0 }, 0.3)).toEqual([]);
+    expect(bounceCue({ x: 0, y: 0, z: 0 }, 5)).toHaveLength(1);
+  });
+});
+
+describe('試合の音', () => {
+  it('1試合を通して、起きたことと音の数が一致する', () => {
+    const rng = seededRng(3);
+    const cpus = [createCpu(0, 3, rng), createCpu(1, 3, rng)] as const;
+    let state: MatchState = createMatch([3, 3]);
+    const expected = { hit: 0, net: 0, applause: 0 };
+    const actual = { hit: 0, net: 0, applause: 0, bounce: 0, result: 0, click: 0 };
+    let bounceEvents = 0;
+    for (let i = 0; i < 120 * 60 * 40 && state.phase.name !== 'over'; i++) {
+      const previous = state;
+      state = step(state, [cpus[0](state), cpus[1](state)], rng);
+      for (const cue of matchCues(previous, state)) actual[cue.kind]++;
+      for (const { kind } of state.events) {
+        if (kind === 'hit') expected.hit++;
+        if (kind === 'point') expected.applause++;
+        if (kind === 'bounce') bounceEvents++;
+      }
+      if (state.ball?.touchedNet && !previous.ball?.touchedNet) expected.net++;
+    }
+    expect(state.phase.name).toBe('over');
+    expect(actual).toMatchObject(expected);
+    expect(expected.net).toBeGreaterThan(0);
+    // eventsに入らない、ポイント後に弾む球の分
+    expect(actual.bounce).toBeGreaterThan(bounceEvents);
+  });
+});
+
+describe('音の設定', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('壊れた値は初期値に置き換える', () => {
+    for (const value of [null, 'x', 3, [], {}, { volume: 2, muted: 'yes' }, { volume: null }]) {
+      expect(parseSettings(value)).toEqual(DEFAULT_SETTINGS);
+    }
+    expect(parseSettings({ volume: 0, muted: true })).toEqual({ volume: 0, muted: true });
+  });
+
+  it('保存した値を読み戻す', () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => items.set(key, value),
+    });
+    saveSettings({ volume: 0.3, muted: true });
+    expect(loadSettings()).toEqual({ volume: 0.3, muted: true });
+    items.forEach((_, key) => items.set(key, '{壊れた値'));
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('保存できない環境でも動く', () => {
+    const fail = () => {
+      throw new Error('使用不可');
+    };
+    vi.stubGlobal('localStorage', { getItem: fail, setItem: fail });
+    expect(() => saveSettings(DEFAULT_SETTINGS)).not.toThrow();
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+});

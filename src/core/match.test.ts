@@ -1,0 +1,244 @@
+import { describe, expect, it } from 'vitest';
+import { createCpu } from '../cpu/cpu';
+import { spinVector } from './ball';
+import { HALF_LENGTH } from './court';
+import {
+  createMatch,
+  step,
+  type MatchEvent,
+  type MatchState,
+  type PlayerInput,
+} from './match';
+import { addResult, parseProgress, xpToNext } from './progress';
+import { seededRng, type Rng } from './rng';
+import { plan } from './swing';
+import type { Vec3 } from './vec';
+import { NEW_SCORE, pointLabel, winPoint, type Score, type Side } from './score';
+
+// ばらつきなし / 上振れで必ずアウト
+const PERFECT: Rng = () => 0;
+const WILD: Rng = () => 0.99999;
+const IDLE: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: -2, z: -5 }, shot: null };
+const SERVE: PlayerInput = { ...IDLE, shot: 'flatServe' };
+
+function run(
+  state: MatchState,
+  inputs: (state: MatchState) => [PlayerInput, PlayerInput],
+  rng: Rng,
+  until: (state: MatchState) => boolean,
+) {
+  const events: MatchEvent[] = [];
+  for (let i = 0; i < 120 * 60 * 40 && !until(state); i++) {
+    state = step(state, inputs(state), rng);
+    events.push(...state.events);
+  }
+  expect(until(state)).toBe(true);
+  return { state, events };
+}
+const paused = (s: MatchState) => s.phase.name === 'pause';
+
+describe('得点', () => {
+  const play = (winners: Side[]) =>
+    winners.reduce<Score>((score, side) => winPoint(score, side).score, NEW_SCORE);
+
+  it('15 / 30 / 40 / デュース / アドバンテージ', () => {
+    expect(pointLabel(play([0, 0, 1]), 0)).toBe('30');
+    const deuce = play([0, 0, 0, 1, 1, 1]);
+    expect([pointLabel(deuce, 0), pointLabel(deuce, 1)]).toEqual(['40', '40']);
+    const advantage = winPoint(deuce, 1).score;
+    expect([pointLabel(advantage, 0), pointLabel(advantage, 1)]).toEqual(['40', 'Ad']);
+    expect(winPoint(advantage, 1)).toEqual({ score: { points: [0, 0], games: [0, 1] }, gameWon: true });
+    const again = winPoint(advantage, 0).score;
+    expect([pointLabel(again, 0), pointLabel(again, 1)]).toEqual(['40', '40']);
+  });
+});
+
+describe('サーブ', () => {
+  it('返せなければサーブ側のポイントになり、次は左側から打つ', () => {
+    const start = createMatch([5, 5]);
+    expect(start.players[0].position.x).toBeGreaterThan(0);
+    const { state, events } = run(start, () => [SERVE, IDLE], PERFECT, paused);
+    expect(events.at(-1)).toMatchObject({ kind: 'point', winner: 0, reason: 'notReturned' });
+    const next = run(state, () => [IDLE, IDLE], PERFECT, (s) => s.phase.name === 'serve').state;
+    expect(next.players[0].position.x).toBeLessThan(0);
+    expect(next.score.points).toEqual([1, 0]);
+  });
+
+  it('2回続けて入らなければダブルフォルト', () => {
+    const first = run(createMatch([1, 1]), () => [SERVE, IDLE], WILD, paused);
+    expect(first.events.at(-1)?.kind).toBe('fault');
+    expect(first.state.secondServe).toBe(true);
+    const second = run(first.state, () => [SERVE, IDLE], WILD, (s) => s.score.points[1] === 1);
+    expect(second.events.at(-1)).toMatchObject({ kind: 'point', winner: 1, reason: 'doubleFault' });
+    expect(second.state.secondServe).toBe(false);
+  });
+
+  it('覚えていないサーブは打てない', () => {
+    let state = createMatch([6, 6]);
+    state = step(state, [{ ...IDLE, shot: 'kickServe' }, IDLE], PERFECT);
+    expect(state.phase).toEqual({ name: 'serve', windup: null });
+  });
+
+  it('奥側のサーブも対角のボックスに入る', () => {
+    const serve = { ...SERVE, aim: { x: 2, z: 5 } };
+    const { events } = run(createMatch([5, 5], 1), () => [IDLE, serve], PERFECT, paused);
+    expect(events.at(-1)).toMatchObject({ kind: 'point', winner: 1, reason: 'notReturned' });
+  });
+});
+
+describe('返球', () => {
+  const rally = (receiver: PlayerInput, z: number, level = 5) => {
+    const start = createMatch([5, level]);
+    const x = -3.3;
+    start.players[1] = { ...start.players[1], position: { x, z } };
+    return run(start, () => [SERVE, receiver], PERFECT, (s) => paused(s) || s.shots === 2);
+  };
+
+  it('予約しておくと届いた瞬間に打つ', () => {
+    const { state } = rally({ ...IDLE, shot: 'topspin', aim: { x: 0, z: 8 } }, -HALF_LENGTH - 1);
+    expect(state.ball).toMatchObject({ type: 'topspin', hitter: 1, serve: false });
+    expect(state.players[1].lastHit?.kind).toBe('stroke');
+  });
+
+  it('相手へ球が飛んでいる間も予約できる', () => {
+    let { state } = rally({ ...IDLE, shot: 'topspin', aim: { x: 0, z: 8 } }, -HALF_LENGTH - 1);
+    state = step(state, [IDLE, { ...IDLE, shot: 'slice' }], PERFECT);
+    expect(state.players[1].reserved).toBe('slice');
+  });
+
+  it('予約しなければ打たない', () => {
+    expect(rally(IDLE, -HALF_LENGTH - 1).state.shots).toBe(1);
+  });
+
+  it('覚えていない球種は予約できない', () => {
+    expect(rally({ ...IDLE, shot: 'drop' }, -HALF_LENGTH - 1, 4).state.shots).toBe(1);
+  });
+
+  it('サーブはバウンド前に打てない', () => {
+    const { events } = rally({ ...IDLE, shot: 'slice' }, -4);
+    expect(events.slice(0, 2).map((e) => e.kind)).toEqual(['hit', 'bounce']);
+  });
+
+  it('ネット前ではボレーになる', () => {
+    const start = createMatch([5, 5]);
+    const back = { ...IDLE, shot: 'topspin' as const, aim: { x: 0, z: 9 } };
+    const { state } = run(
+      start,
+      (s) => {
+        // サーブ直後に前へ詰める
+        if (s.shots === 1) s.players[0].position = { x: 0, z: 3 };
+        return [s.shots === 0 ? SERVE : { ...IDLE, shot: 'slice' }, back];
+      },
+      PERFECT,
+      (s) => paused(s) || s.shots === 3,
+    );
+    expect(state.players[0].lastHit?.kind).toBe('volley');
+  });
+});
+
+describe('途中の球', () => {
+  // 手前 (0) か奥 (1) の選手が打った直後の状態
+  const flying = (hitter: Side, from: Vec3, velocity: Vec3, rival: { x: number; z: number }) => {
+    const start = createMatch([5, 1]);
+    start.phase = { name: 'rally' };
+    start.shots = 1;
+    start.players[hitter === 0 ? 1 : 0].position = rival;
+    start.ball = {
+      type: 'topspin',
+      position: from,
+      velocity,
+      spin: spinVector('topspin', velocity),
+      bounces: 0,
+      hitter,
+      serve: false,
+      touchedNet: false,
+      shot: 1,
+    };
+    return start;
+  };
+
+  it.each([0.7, 1, 1.2])('相手のネットミスは、ネットから%f mにいても打ち返さない', (z) => {
+    const start = flying(1, { x: 0, y: 1, z: -8 }, { x: 0, y: 2.2, z: 20 }, { x: 0.3, z });
+    const { state, events } = run(start, () => [{ ...IDLE, shot: 'slice' }, IDLE], PERFECT, paused);
+    expect(state.shots).toBe(1);
+    expect(events.at(-1)).toMatchObject({ kind: 'point', winner: 0, reason: 'net' });
+  });
+
+  it('CPUは反応前にバウンドした浅いボレーも半分以上返す', () => {
+    const rng = seededRng(2);
+    let returned = 0;
+    for (let i = 0; i < 40; i++) {
+      const { position, velocity } = plan({
+        type: 'topspin',
+        level: 5,
+        position: { x: 0, y: 1.2, z: 2 },
+        aim: { x: (i % 5) - 2, z: -4 },
+        moving: 0,
+        volley: true,
+        secondServe: false,
+      });
+      const start = flying(0, position, velocity, { x: 0, z: -12.7 });
+      const cpu = createCpu(1, 1, rng);
+      const { state } = run(start, (s) => [IDLE, cpu(s)], rng, (s) => paused(s) || s.shots === 2);
+      if (state.shots === 2) returned++;
+    }
+    expect(returned).toBeGreaterThan(20);
+  });
+});
+
+describe('CPU同士の試合', () => {
+  const play = (levels: [number, number], seed: number) => {
+    const rng = seededRng(seed);
+    const cpus = [createCpu(0, levels[0], rng), createCpu(1, levels[1], rng)] as const;
+    return run(
+      createMatch(levels),
+      (s) => [cpus[0](s), cpus[1](s)],
+      rng,
+      (s) => s.phase.name === 'over',
+    ).state;
+  };
+
+  it.each([1, 10])('Lv%i同士で最後まで進む', (level) => {
+    const { score, phase } = play([level, level], 3);
+    expect(Math.max(...score.games)).toBe(3);
+    expect(phase).toMatchObject({ winner: score.games[0] === 3 ? 0 : 1 });
+  });
+
+  it('同じ乱数なら同じ結果になる', () => {
+    expect(play([4, 5], 9)).toEqual(play([4, 5], 9));
+  });
+});
+
+describe('成長', () => {
+  it('経験値でレベルが上がり、球種を覚える', () => {
+    expect(addResult({ level: 1, xp: 0 }, false)).toEqual({
+      progress: { level: 2, xp: 0 },
+      gained: 50,
+      unlocked: ['lob'],
+    });
+    expect(addResult({ level: 4, xp: 150 }, true)).toMatchObject({
+      progress: { level: 5, xp: 50 },
+      unlocked: ['drop'],
+    });
+    expect(addResult({ level: 9, xp: 400 }, true).progress).toEqual({ level: 10, xp: 0 });
+    expect(addResult({ level: 10, xp: 0 }, true).gained).toBe(0);
+  });
+
+  it('壊れた保存データを受け付けない', () => {
+    expect(parseProgress({ level: 3, xp: 20 })).toEqual({ level: 3, xp: 20 });
+    for (const bad of [null, 5, {}, { level: 11, xp: 0 }, { level: 2.5, xp: 0 }, { level: '3', xp: 0 },
+      { level: 2, xp: xpToNext(2) }, { level: 2, xp: -1 }, { level: NaN, xp: 0 }]) {
+      expect(parseProgress(bad)).toBeNull();
+    }
+  });
+});
+
+it('サーブの立ち位置の端では止まる', () => {
+  let state = createMatch([1, 1]);
+  const still: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: 0, z: -5 }, shot: null };
+  for (let i = 0; i < 240; i++) {
+    state = step(state, [{ ...still, move: { x: 1, z: 0 } }, still], () => 0.5);
+  }
+  expect(state.players[0].position.x).toBeGreaterThan(4);
+  expect(state.players[0].velocity).toEqual({ x: 0, z: 0 });
+});
