@@ -13,7 +13,7 @@ import type { Rng } from '../core/rng';
 import { other, servesFromRight, type Side } from '../core/score';
 import { MAX_LEVEL, MIN_LEVEL, isUnlocked, type ShotType } from '../core/shots';
 
-const REACTION = { slowest: 0.5, fastest: 0.15 };
+const REACTION = { slowest: 1, fastest: 0.15 };
 const SERVE_WAIT = 1.2;
 const IDEAL_HEIGHT = 1;
 // 球の通り道から体までの横の距離
@@ -79,7 +79,8 @@ export type Controller = (state: MatchState) => PlayerInput;
 export function createCpu(side: Side, level: number, rng: Rng): Controller {
   const end = endOf(side);
   const growth = (level - MIN_LEVEL) / (MAX_LEVEL - MIN_LEVEL);
-  const reaction = REACTION.slowest + (REACTION.fastest - REACTION.slowest) * growth;
+  // 球の遅い低レベルだけ大きく遅延
+  const reaction = REACTION.fastest + (REACTION.slowest - REACTION.fastest) * (1 - growth) ** 2;
   const can = (type: ShotType) => isUnlocked(type, level);
 
   let seenShot = 0;

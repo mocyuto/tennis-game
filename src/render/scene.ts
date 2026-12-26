@@ -23,7 +23,7 @@ export class CourtScene {
     this.root.add(new THREE.HemisphereLight('#dfeaff', '#3a4a5c', 2), sun);
 
     this.aimMark = new THREE.Mesh(
-      new THREE.RingGeometry(0.22, 0.32, 32),
+      new THREE.RingGeometry(0.32, 0.5, 32),
       new THREE.MeshBasicMaterial(),
     );
     this.aimMark.rotation.x = -Math.PI / 2;
@@ -50,6 +50,21 @@ export class CourtScene {
     this.raycaster.setFromCamera(pointer, this.camera);
     const hit = this.raycaster.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
     return hit && { x: hit.x, z: hit.z };
+  }
+
+  // 画面の横位置に対応する、奥行きzでのコート上のx座標
+  pickX(clientX: number, z: number): number {
+    const rect = this.canvas.getBoundingClientRect();
+    const ratio = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.camera.updateMatrixWorld();
+    const matrix = new THREE.Matrix4().multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse,
+    );
+    const at = (x: number) => new THREE.Vector4(x, 0, z, 1).applyMatrix4(matrix);
+    const origin = at(0);
+    const step = at(1).sub(origin);
+    return (ratio * origin.w - origin.x) / (step.x - ratio * step.w);
   }
 
   start(onFrame: (seconds: number) => void): void {

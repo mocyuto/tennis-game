@@ -46,12 +46,12 @@ const serve = (type: ShotType, level: number, aim: AimPoint, secondServe = false
 
 describe('設計書のミス率との一致 (差4ポイント以内)', () => {
   it.each<[ShotType, number, number, number]>([
-    ['topspin', 1, 17, 46],
-    ['topspin', 5, 10, 37],
-    ['topspin', 10, 2, 15],
-    ['slice', 1, 18, 33],
-    ['slice', 5, 12, 24],
-    ['slice', 10, 2, 6],
+    ['topspin', 1, 13, 33],
+    ['topspin', 5, 9, 35],
+    ['topspin', 10, 1, 15],
+    ['slice', 1, 16, 25],
+    ['slice', 5, 11, 21],
+    ['slice', 10, 2, 7],
     ['lob', 1, 14, 41],
     ['lob', 5, 5, 27],
     ['lob', 10, 0, 6],
@@ -64,10 +64,10 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
   });
 
   it.each<[ShotType, number, number, number]>([
-    ['flatServe', 1, 44, 66],
-    ['flatServe', 10, 16, 50],
-    ['sliceServe', 5, 30, 56],
-    ['kickServe', 10, 1, 42],
+    ['flatServe', 1, 18, 59],
+    ['flatServe', 10, 17, 48],
+    ['sliceServe', 5, 18, 54],
+    ['kickServe', 10, 1, 40],
   ])('%s Lv%i 中央%i%% ぎりぎり%i%%', (type, level, center, edge) => {
     expect(Math.abs(missRate(serve(type, level, { x: -2.05, z: -5 })) - center)).toBeLessThan(4);
     expect(Math.abs(missRate(serve(type, level, { x: -3.9, z: -6.1 })) - edge)).toBeLessThan(4);

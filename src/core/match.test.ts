@@ -3,6 +3,7 @@ import { createCpu } from '../cpu/cpu';
 import { spinVector } from './ball';
 import { HALF_LENGTH } from './court';
 import {
+  accepts,
   createMatch,
   step,
   type MatchEvent,
@@ -79,6 +80,19 @@ describe('サーブ', () => {
     expect(state.phase).toEqual({ name: 'serve', windup: null });
   });
 
+  it('選べない球種は受け付けない', () => {
+    const start = createMatch([1, 1]);
+    expect(accepts(start, 0, 'flatServe')).toBe(true);
+    expect(accepts(start, 0, 'sliceServe')).toBe(false);
+    expect(accepts(start, 0, 'topspin')).toBe(false);
+    expect(accepts(start, 1, 'topspin')).toBe(true);
+    expect(accepts(start, 1, 'lob')).toBe(false);
+    const windup = step(start, [SERVE, IDLE], PERFECT);
+    expect(accepts(windup, 0, 'flatServe')).toBe(false);
+    const { state } = run(windup, () => [IDLE, IDLE], PERFECT, paused);
+    expect(accepts(state, 0, 'topspin')).toBe(false);
+  });
+
   it('奥側のサーブも対角のボックスに入る', () => {
     const serve = { ...SERVE, aim: { x: 2, z: 5 } };
     const { events } = run(createMatch([5, 5], 1), () => [IDLE, serve], PERFECT, paused);
@@ -139,7 +153,7 @@ describe('返球', () => {
 describe('途中の球', () => {
   // 手前 (0) か奥 (1) の選手が打った直後の状態
   const flying = (hitter: Side, from: Vec3, velocity: Vec3, rival: { x: number; z: number }) => {
-    const start = createMatch([5, 1]);
+    const start = createMatch([5, 3]);
     start.phase = { name: 'rally' };
     start.shots = 1;
     start.players[hitter === 0 ? 1 : 0].position = rival;
@@ -172,13 +186,13 @@ describe('途中の球', () => {
         type: 'topspin',
         level: 5,
         position: { x: 0, y: 1.2, z: 2 },
-        aim: { x: (i % 5) - 2, z: -4 },
+        aim: { x: ((i % 5) - 2) / 2, z: -4 },
         moving: 0,
         volley: true,
         secondServe: false,
       });
       const start = flying(0, position, velocity, { x: 0, z: -12.7 });
-      const cpu = createCpu(1, 1, rng);
+      const cpu = createCpu(1, 3, rng);
       const { state } = run(start, (s) => [IDLE, cpu(s)], rng, (s) => paused(s) || s.shots === 2);
       if (state.shots === 2) returned++;
     }

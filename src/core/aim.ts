@@ -15,6 +15,13 @@ const MAX_ANGLE = 40;
 const ANGLE_STEP = 2;
 const MAX_LOFT = 80;
 
+const STROKE_DEPTHS = [6.5, 10.3] as const;
+const SERVE_DEPTHS = [4.5, 6] as const;
+const DEPTHS: Partial<Record<ShotType, readonly [number, number]>> = {
+  lob: [7.5, 10.3],
+  drop: [2.5, 4.5],
+};
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const toRad = (deg: number) => (deg * Math.PI) / 180;
 
@@ -27,6 +34,12 @@ export function clampAim(type: ShotType, from: Vec3, aim: AimPoint): AimPoint {
   const minX = serve && from.x < 0 ? 0 : -SINGLES_HALF_WIDTH;
   const maxX = serve && from.x >= 0 ? 0 : SINGLES_HALF_WIDTH;
   return { x: clamp(aim.x, minX, maxX), z: depth * side };
+}
+
+// 長押しの割合 (0〜1) に応じた狙いの深さ。ネットからの距離 (m)
+export function depthOf(type: ShotType, hold: number): number {
+  const [shallow, deep] = DEPTHS[type] ?? (SHOTS[type].serve ? SERVE_DEPTHS : STROKE_DEPTHS);
+  return shallow + (deep - shallow) * clamp(hold, 0, 1);
 }
 
 // 初速と回転の倍率。ボレーや走りながらの打球で使用

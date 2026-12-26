@@ -34,7 +34,7 @@ const bounceCues = ({ points, bounces }: Flight): { wait: number; cues: Cue[] }[
 export class Practice {
   private readonly state: PanelState = {
     shot: 'topspin',
-    level: 5,
+    level: 1,
     camera: 'behind',
     keepTrails: false,
   };

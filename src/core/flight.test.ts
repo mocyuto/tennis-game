@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { aimShot, clampAim, type AimPoint } from './aim';
+import { aimShot, clampAim, depthOf, type AimPoint } from './aim';
 import { simulateFlight, summarizeFlight } from './ball';
 import { HALF_LENGTH } from './court';
-import type { ShotType } from './shots';
+import { SHOT_TYPES, type ShotType } from './shots';
 import { groundDistance, length, type Vec3 } from './vec';
 
 const BASELINE = (y: number): Vec3 => ({ x: 0, y, z: HALF_LENGTH });
@@ -28,13 +28,13 @@ function play({ type, from, aim }: Case, level: number) {
 describe('設計書の試算との一致', () => {
   // [球種, レベル, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
   it.each<[ShotType, number, number, number, number]>([
-    ['topspin', 1, 84, 1.74, 11.15],
+    ['topspin', 1, 72, 2.29, 10.3],
     ['topspin', 10, 120, 1.14, 12.94],
-    ['slice', 1, 72, 0.45, 3.6],
+    ['slice', 1, 65, 0.61, 3.6],
     ['slice', 10, 88, 0.29, 3.58],
     ['lob', 10, 65, 3.33, 6.65],
     ['drop', 10, 37, 0.3, 1.29],
-    ['flatServe', 1, 120, 1.13, 13.17],
+    ['flatServe', 1, 85, 1.25, 10.18],
     ['flatServe', 10, 185, 1.33, 20.01],
     ['sliceServe', 10, 165, 0.72, 13.22],
     ['kickServe', 10, 140, 1.83, 17.44],
@@ -94,6 +94,17 @@ describe('狙い', () => {
       const { kmh } = play({ ...CASES[type], aim }, level);
       expect(kmh, `Lv${level}`).toBeGreaterThan(previous - 0.2);
       previous = kmh;
+    }
+  });
+
+  it.each(SHOT_TYPES)('%s は長く押すほど深くなり、相手コートに収まる', (type) => {
+    const depths = [0, 0.5, 1, 2].map((hold) => depthOf(type, hold));
+    expect(depths[1]).toBeGreaterThan(depths[0]!);
+    expect(depths[2]).toBeGreaterThan(depths[1]!);
+    expect(depths[3]).toBe(depths[2]);
+    for (const depth of depths) {
+      const aim = { x: 0, z: -depth };
+      expect(clampAim(type, BASELINE(1), aim).z).toBe(aim.z);
     }
   });
 

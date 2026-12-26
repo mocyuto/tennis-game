@@ -30,7 +30,7 @@ export type ShotSpec = {
 export const SHOTS: Record<ShotType, ShotSpec> = {
   topspin: {
     serve: false,
-    launch: { speedKmh: [84, 120] },
+    launch: { speedKmh: [72, 120] },
     topRpm: 2800,
     sideRpm: 0,
     bounce: { vertical: 0.82, forward: 0.8, sideways: 0 },
@@ -40,7 +40,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   slice: {
     serve: false,
-    launch: { speedKmh: [72, 88] },
+    launch: { speedKmh: [65, 88] },
     topRpm: -1800,
     sideRpm: 0,
     bounce: { vertical: 0.5, forward: 0.5, sideways: 0 },
@@ -70,7 +70,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   flatServe: {
     serve: true,
-    launch: { speedKmh: [120, 185] },
+    launch: { speedKmh: [85, 185] },
     topRpm: 600,
     sideRpm: 0,
     bounce: { vertical: 0.72, forward: 0.72, sideways: 0 },
@@ -80,7 +80,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   sliceServe: {
     serve: true,
-    launch: { speedKmh: [107, 165] },
+    launch: { speedKmh: [78, 165] },
     topRpm: 600,
     sideRpm: 2200,
     bounce: { vertical: 0.55, forward: 0.68, sideways: -1.5 },
@@ -90,7 +90,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   kickServe: {
     serve: true,
-    launch: { speedKmh: [95, 140] },
+    launch: { speedKmh: [72, 140] },
     topRpm: 3000,
     sideRpm: 900,
     bounce: { vertical: 0.84, forward: 0.72, sideways: 2.5 },

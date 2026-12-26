@@ -141,12 +141,20 @@ function movePlayer(state: MatchState, side: Side, input: PlayerInput): Player {
   return { ...player, position: { x, z: player.position.z }, velocity };
 }
 
+// 今その球種を選べるか
+export function accepts({ phase, players, server }: MatchState, side: Side, shot: ShotType): boolean {
+  if (!isUnlocked(shot, players[side].level)) return false;
+  const serving = phase.name === 'serve' && side === server;
+  if (SHOTS[shot].serve) return serving && !phase.windup;
+  return phase.name === 'rally' || (phase.name === 'serve' && !serving);
+}
+
 // ストロークの予約。押し直すと上書き
 function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType | null {
   const { phase, players, server } = state;
   const playing = phase.name === 'rally' || (phase.name === 'serve' && side !== server);
   if (!playing) return null;
-  if (shot && !SHOTS[shot].serve && isUnlocked(shot, players[side].level)) return shot;
+  if (shot && !SHOTS[shot].serve && accepts(state, side, shot)) return shot;
   return players[side].reserved;
 }
 
@@ -271,7 +279,7 @@ function stepServe(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
   const player = state.players[server];
 
   if (!windup) {
-    if (!shot || !SHOTS[shot].serve || !isUnlocked(shot, player.level)) return state;
+    if (!shot || !SHOTS[shot].serve || !accepts(state, server, shot)) return state;
     const until = state.tick + SERVE_WINDUP * STEPS_PER_SECOND;
     return { ...state, phase: { name: 'serve', windup: { type: shot, until } } };
   }

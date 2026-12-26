@@ -1,10 +1,10 @@
 import { matchCues } from './audio/cues';
 import { Sound } from './audio/sound';
 import { createSoundPanel } from './audio/soundPanel';
-import { clampAim, type AimPoint } from './core/aim';
+import { clampAim, depthOf, type AimPoint } from './core/aim';
 import { STEPS_PER_SECOND } from './core/ball';
 import { HALF_LENGTH } from './core/court';
-import { SERVE_HEIGHT, createMatch, step, type MatchState, type PlayerInput } from './core/match';
+import { SERVE_HEIGHT, accepts, createMatch, step, type MatchState, type PlayerInput } from './core/match';
 import { addResult } from './core/progress';
 import type { ShotType } from './core/shots';
 import { createCpu, type Controller } from './cpu/cpu';
@@ -19,6 +19,9 @@ import { loadProgress, saveProgress } from './save/storage';
 import { Hud } from './ui/hud';
 import { SERVES, STROKES } from './ui/labels';
 import { Menu } from './ui/menu';
+
+// マウスの左右をコースに変える基準の奥行き
+const AIM_LINE_Z = -8;
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -38,12 +41,13 @@ const dressing = new Dressing(element('dressing'), scene, () => {
 let progress = loadProgress();
 let mode: 'menu' | 'match' | 'practice' | 'dressing' = 'menu';
 let match: { state: MatchState; previous: MatchState; cpu: Controller; behind: number } | null = null;
-let aim: AimPoint = { x: 0, z: -8 };
+let aimX = 0;
 
 function show(next: typeof mode): void {
   mode = next;
   sound.hush();
   controls.takeSlot();
+  controls.resetHold();
   menu.hide();
   hud.setVisible(mode === 'match');
   practice.setActive(mode === 'practice');
@@ -80,18 +84,31 @@ function finishMatch({ score }: MatchState, won: boolean): void {
 
 const isServing = (state: MatchState) => state.phase.name === 'serve' && state.server === 0;
 
+// マウスの左右でコース、長押しで深さ
+const aimFor = (type: ShotType): AimPoint => ({ x: aimX, z: -depthOf(type, controls.hold) });
+
 function readInput(state: MatchState): PlayerInput {
   const slot = controls.takeSlot();
   const shots: ShotType[] = isServing(state) ? SERVES : STROKES;
-  return { move: controls.move, aim, shot: slot === null ? null : (shots[slot] ?? null) };
+  const chosen = slot === null ? null : (shots[slot] ?? null);
+  const shot = chosen && accepts(state, 0, chosen) ? chosen : null;
+  if (shot) controls.startHold();
+  return { move: controls.move, aim: aimFor(shot ?? nextShot(state)), shot };
+}
+
+// これから打つ球種。未定なら基本の球種
+function nextShot(state: MatchState): ShotType {
+  return isServing(state) ? 'flatServe' : (state.players[0].reserved ?? 'topspin');
 }
 
 function updateAim(state: MatchState): void {
-  if (controls.pointer) aim = scene.pick(controls.pointer) ?? aim;
+  const x = controls.pointer && scene.pickX(controls.pointer.x, AIM_LINE_Z);
+  // 画面の幅や高さが0のときはNaN
+  if (x !== null && Number.isFinite(x)) aimX = x;
   const { position, reserved } = state.players[0];
-  const type = isServing(state) ? 'flatServe' : (reserved ?? 'topspin');
+  const type = nextShot(state);
   const from = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH };
-  scene.setAim(clampAim(type, from, aim), reserved ? SHOT_COLORS[reserved] : '#ffffff');
+  scene.setAim(clampAim(type, from, aimFor(type)), reserved ? SHOT_COLORS[reserved] : '#ffffff');
 }
 
 function updateMatch(seconds: number): void {
@@ -102,7 +119,12 @@ function updateMatch(seconds: number): void {
     match.previous = match.state;
     match.state = step(match.state, [readInput(match.state), match.cpu(match.state)], Math.random);
     matchView.record(match.state);
-    match.state.events.forEach((event) => hud.handle(event));
+    for (const event of match.state.events) {
+      hud.handle(event);
+      // 自分が打つかポイントが終わったら、浅い狙いに戻す
+      const done = event.kind === 'hit' ? event.hit.player === 0 : event.kind !== 'bounce';
+      if (done) controls.resetHold();
+    }
     matchCues(match.previous, match.state).forEach((cue) => sound.play(cue));
     if (match.state.phase.name === 'over') {
       finishMatch(match.state, match.state.phase.winner === 0);

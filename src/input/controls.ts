@@ -10,37 +10,81 @@ const MOVES: Record<string, Point> = {
 // 球種の割り当て番号。0が左クリック、1が右クリック、Shiftで+2
 export type Slot = 0 | 1 | 2 | 3;
 
+// 長押しが最大になるまでの秒数。サーブの準備時間より短い値
+const FULL_HOLD = 0.5;
+
+type Press = { source: string; from: number; to: number | null };
+
 export class Controls {
   // 画面上のマウス位置
   pointer: { x: number; y: number } | null = null;
   private readonly pressed = new Set<string>();
   private slot: Slot | null = null;
   private clicked = false;
+  private press: Press | null = null;
+  // 球種の選択に使われた押し方。深さの計算に使用
+  private held: Press | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       this.pressed.add(event.code);
       const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code);
-      if (digit && !event.repeat) this.slot = (Number(digit[1]) - 1) as Slot;
+      if (digit && !event.repeat) this.choose((Number(digit[1]) - 1) as Slot, event.code);
     });
     window.addEventListener('keyup', (event) => {
       this.pressed.delete(event.code);
+      this.release(event.code);
       // Macでは、Cmdを押している間に離したキーのkeyupが届かない
-      if (event.key === 'Meta') this.pressed.clear();
+      if (event.key === 'Meta') this.releaseAll();
     });
-    window.addEventListener('blur', () => this.pressed.clear());
+    window.addEventListener('blur', () => this.releaseAll());
 
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('pointermove', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
     });
-    canvas.addEventListener('pointerdown', (event) => {
+    // pointerdownは、別のボタンを押したままだと届かない
+    canvas.addEventListener('mousedown', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
       if (event.button !== 0 && event.button !== 2) return;
       this.clicked = event.button === 0;
-      this.slot = ((event.button === 2 ? 1 : 0) + (event.shiftKey ? 2 : 0)) as Slot;
+      const slot = ((event.button === 2 ? 1 : 0) + (event.shiftKey ? 2 : 0)) as Slot;
+      this.choose(slot, `mouse${event.button}`);
     });
+    window.addEventListener('mouseup', (event) => this.release(`mouse${event.button}`));
+  }
+
+  private choose(slot: Slot, source: string): void {
+    this.slot = slot;
+    this.press = { source, from: performance.now(), to: null };
+  }
+
+  private release(source: string): void {
+    for (const press of [this.press, this.held]) {
+      if (press?.source === source) press.to ??= performance.now();
+    }
+  }
+
+  private releaseAll(): void {
+    this.pressed.clear();
+    for (const press of [this.press, this.held]) if (press) this.release(press.source);
+  }
+
+  // 直近に押したボタンやキーを、深さの計算に使用
+  startHold(): void {
+    this.held = this.press;
+  }
+
+  // 長押しの割合。離した後は、次のstartHoldかresetHoldまで保持
+  get hold(): number {
+    if (!this.held) return 0;
+    const { from, to } = this.held;
+    return Math.min(1, ((to ?? performance.now()) - from) / 1000 / FULL_HOLD);
+  }
+
+  resetHold(): void {
+    this.held = null;
   }
 
   get move(): Point {

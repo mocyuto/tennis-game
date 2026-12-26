@@ -48,8 +48,9 @@ export class Menu {
       <h2>操作</h2>
       <dl>
         <dt>移動</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd>
-        <dt>狙う場所</dt><dd>マウス</dd>
+        <dt>コース</dt><dd>マウスを左右に動かす</dd>
         <dt>打つ</dt><dd>クリック、または <kbd>1</kbd>〜<kbd>4</kbd></dd>
+        <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>
       </dl>
       <p>球が届く前に押しておくと、足元の輪に入ったところで打ちます。輪が白いとき（止まっているとき）はミスしにくく、オレンジのときはミスしやすくなります。止まって打つには、球の少し手前でキーを離します。間に合わないときはスライスが安全です。</p>
       <button type="button" class="dress">キャラクター</button>
