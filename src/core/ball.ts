@@ -17,7 +17,7 @@ const SPIN_KEPT_AFTER_BOUNCE = 0.5;
 
 export type Ball = {
   type: ShotType;
-  // 打った人の球威の段階
+  // 打球に使った球威の段階。ストロークではフォアハンドかバックハンドの段階
   power: number;
   position: Vec3;
   velocity: Vec3;

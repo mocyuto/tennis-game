@@ -8,12 +8,12 @@ export type ShotType =
   | 'sliceServe'
   | 'kickServe';
 
-// 共通の値、または球威の段階0と最大の値
+// 共通の値、または打球に使う球威の段階0と最大の値
 export type ByStage = number | readonly [number, number];
 
 export type ShotSpec = {
   serve: boolean;
-  // 初速固定 (球威の段階0と最大の km/h) または打ち出し角度固定 (度)
+  // 初速固定 (打球に使う球威の段階0と最大の km/h) または打ち出し角度固定 (度)
   launch: { speedKmh: readonly [number, number] } | { angleDeg: number };
   // 回転数 (rpm)。topは正で順回転、sideは正で打者から見て左へ曲がる向き
   topRpm: number;

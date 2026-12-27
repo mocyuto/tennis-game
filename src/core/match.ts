@@ -14,7 +14,7 @@ import {
 } from './score';
 import { SHOTS, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, type Skills } from './skills';
-import { hitBall } from './swing';
+import { hitBall, type Swing } from './swing';
 import type { Vec3 } from './vec';
 
 export const REACH = 1.3;
@@ -174,6 +174,17 @@ function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType
 const shotAt = (type: ShotType, kind: HitKind, height: number): ShotType =>
   type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
 
+// 体の右側の球ならフォアハンド、左側ならバックハンド
+export const isForehand = (player: Point, ball: Point, side: Side): boolean =>
+  (ball.x - player.x) * endOf(side) >= 0;
+
+// 打球に使う段階。ストロークはフォアハンドかバックハンド、サーブとボレーは球威と安定感
+export function hitSkills(skills: Skills, kind: HitKind, forehand: boolean): Swing['skills'] {
+  if (kind !== 'stroke') return skills;
+  const stage = forehand ? skills.forehand : skills.backhand;
+  return { power: stage, control: stage };
+}
+
 function launchBall(
   state: MatchState,
   side: Side,
@@ -187,7 +198,7 @@ function launchBall(
   const launch = hitBall(
     {
       type,
-      skills: player.skills,
+      skills: hitSkills(player.skills, kind, isForehand(player.position, position, side)),
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),

@@ -1,6 +1,7 @@
 import { xpToNext, type Progress } from '../core/progress';
 import { MAX_LEVEL, MIN_LEVEL } from '../core/shots';
 import type { Score } from '../core/score';
+import { POINTS_PER_LEVEL } from '../core/skills';
 import { createSkillPanel } from './skillPanel';
 
 const TITLE = 'テニスゲーム';
@@ -81,7 +82,7 @@ export class Menu {
       <h1>${won ? '勝ち' : '負け'}　${score.games[0]} - ${score.games[1]}</h1>
       <div class="panels">
         <section>
-          ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp}得ました</p>` : ''}
+          ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp * POINTS_PER_LEVEL}得ました</p>` : ''}
           ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
           ${levelBar(progress)}
           ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルが元に戻ります。</p>'}

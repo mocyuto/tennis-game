@@ -19,19 +19,19 @@ const raise = (level: number, ...choices: SkillChoice[]) =>
   choices.reduce<Skills>((skills, choice) => raiseSkill(level, skills, choice), NEW_SKILLS);
 
 describe('振り分け', () => {
-  it('1レベル上がるごとに1ポイント使える', () => {
+  it('1レベル上がるごとに2ポイント使える', () => {
     expect(pointsLeft(1, NEW_SKILLS)).toBe(0);
     expect(raise(1, 'speed')).toEqual(NEW_SKILLS);
-    const skills = raise(3, 'speed', 'drop', 'power');
-    expect(skills).toEqual({ ...NEW_SKILLS, speed: 1, shots: ['drop'] });
+    const skills = raise(3, 'speed', 'drop', 'forehand', 'backhand', 'power');
+    expect(skills).toEqual({ ...NEW_SKILLS, speed: 1, forehand: 1, backhand: 1, shots: ['drop'] });
     expect(pointsLeft(3, skills)).toBe(0);
-    expect(pointsLeft(4, skills)).toBe(1);
+    expect(pointsLeft(4, skills)).toBe(2);
   });
 
   it('最大段階と覚えた球種にはポイントを使わない', () => {
     const skills = raise(10, ...Array<SkillChoice>(7).fill('stop'), 'lob', 'lob', 'topspin');
     expect(skills).toEqual({ ...NEW_SKILLS, stop: MAX_STAGE, shots: ['lob'] });
-    expect(pointsLeft(10, skills)).toBe(3);
+    expect(pointsLeft(10, skills)).toBe(12);
   });
 
   it('最初から使えるのは3球種', () => {
@@ -63,22 +63,29 @@ describe('保存データの検証', () => {
   });
 
   it('フラットがない頃の保存データは、レベルと振り分けを残して未習得になる', () => {
-    const skills = { speed: 1, power: 2, stop: 0, control: 2, shots: ['lob', 'kickServe'] };
+    const skills = { ...NEW_SKILLS, speed: 1, power: 2, control: 2, shots: ['lob', 'kickServe'] as const };
     const progress = parseProgress(JSON.parse(JSON.stringify({ level: 9, xp: 120, skills })))!;
     expect(progress).toEqual({ level: 9, xp: 120, skills });
     expect(isUnlocked('flat', progress.skills)).toBe(false);
     const learned = { ...progress, skills: raiseSkill(9, progress.skills, 'flat') };
     expect(isUnlocked('flat', learned.skills)).toBe(true);
-    expect(pointsLeft(9, learned.skills)).toBe(0);
+    expect(pointsLeft(9, learned.skills)).toBe(8);
     // 球種は決まった順で読み戻し
     const loaded = parseProgress(JSON.parse(JSON.stringify(learned)))!;
     expect(loaded).toEqual({ ...learned, skills: { ...skills, shots: ['lob', 'flat', 'kickServe'] } });
   });
 
+  it('フォアハンドとバックハンドがない頃の保存データは、振り分けを残して0段階になる', () => {
+    const skills = { speed: 1, power: 2, stop: 0, control: 2, shots: ['lob'] };
+    const progress = parseProgress({ level: 7, xp: 10, skills })!;
+    expect(progress).toEqual({ level: 7, xp: 10, skills: { ...skills, forehand: 0, backhand: 0 } });
+    expect(pointsLeft(7, progress.skills)).toBe(6);
+  });
+
   it('スキルのない保存データは、レベルに見合うポイントが未使用になる', () => {
     const progress = parseProgress({ level: 6, xp: 20 })!;
     expect(progress).toEqual({ level: 6, xp: 20, skills: NEW_SKILLS });
-    expect(pointsLeft(progress.level, progress.skills)).toBe(5);
+    expect(pointsLeft(progress.level, progress.skills)).toBe(10);
   });
 
   it.each<[string, unknown]>([
@@ -88,8 +95,10 @@ describe('保存データの検証', () => {
     ['負の段階', { ...NEW_SKILLS, speed: -1 }],
     ['最大を超える段階', { ...NEW_SKILLS, speed: 6 }],
     ['整数でない段階', { ...NEW_SKILLS, power: 1.5 }],
+    ['最大を超えるフォアハンド', { ...NEW_SKILLS, forehand: 6 }],
+    ['nullのバックハンド', { ...NEW_SKILLS, backhand: null }],
     ['文字列の段階', { ...NEW_SKILLS, power: '1' }],
-    ['ポイントの使いすぎ', { ...NEW_SKILLS, speed: 5, power: 5 }],
+    ['ポイントの使いすぎ', { ...NEW_SKILLS, speed: 5, stop: 5, forehand: 5, backhand: 4 }],
     ['配列でない球種', { ...NEW_SKILLS, shots: 'lob' }],
     ['知らない球種', { ...NEW_SKILLS, shots: ['smash'] }],
     ['最初から使える球種', { ...NEW_SKILLS, shots: ['topspin'] }],
