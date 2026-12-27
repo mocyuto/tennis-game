@@ -248,6 +248,8 @@ type ShotEvent = {
 function step(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: Rng): MatchState;
 ```
 
+`main` に入った内容は、GitHub Actionsでテストとビルドをしてから https://mocyuto.github.io/tennis-game/ に公開する。
+
 弾道の線は、太さを指定できるThree.jsの `Line2` で描く。効果音はWeb Audio APIでその場で合成し、音声ファイルは使わない。
 
 ## 8. オンライン対戦
