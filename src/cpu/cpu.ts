@@ -5,6 +5,8 @@ import {
   FLAT_HEIGHT,
   MAX_CONTACT_HEIGHT,
   endOf,
+  hitSkills,
+  isForehand,
   type MatchBall,
   type MatchState,
   type PlayerInput,
@@ -25,10 +27,17 @@ const FLAT_RATE = 0.35;
 const BODY_OFFSET = 0.6;
 const DECIDE_BEFORE = 0.35;
 const NET_AREA = 6;
-// 左右に振るときの中央からの距離。安定感の段階0と最大
+// 左右に振るときの中央からの距離。打つときの安定感の段階0と最大
 const WIDE = [1.8, 2.4] as const;
 
-type Intercept = { stand: Point; tick: number; late: boolean; flat: boolean };
+type Intercept = {
+  stand: Point;
+  tick: number;
+  late: boolean;
+  flat: boolean;
+  // 打つときの安定感の段階
+  control: number;
+};
 
 // 止まるまでを含めた移動時間
 function runTime(runner: Runner, distance: number): number {
@@ -73,7 +82,9 @@ function findIntercept(
         Math.abs(at.y - idealHeight) + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
       if (!best || cost < best.cost) {
         const flat = !beforeBounce && at.y >= FLAT_HEIGHT;
-        best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0, flat } };
+        const kind = beforeBounce ? 'volley' : 'stroke';
+        const { control } = hitSkills(player.skills, kind, isForehand(stand, at, side));
+        best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0, flat, control } };
       }
     }
   }
@@ -132,14 +143,14 @@ export function createCpu(side: Side, level: number, rng: Rng): Controller {
     return { ...wait(), shot: chooseServe(state) };
   }
 
-  function chooseStroke(state: MatchState, { late, flat }: Intercept): ShotType {
+  function chooseStroke(state: MatchState, { late, flat, control }: Intercept): ShotType {
     const { skills } = state.players[side];
     const can = (type: ShotType) => isUnlocked(type, skills);
     const rival = state.players[other(side)].position;
     const rivalDepth = Math.abs(rival.z);
     // 相手から遠い側。中央にいるときは無作為
     const away = Math.abs(rival.x) > 0.7 ? -Math.sign(rival.x) : rng() < 0.5 ? -1 : 1;
-    const wide = away * atStage(WIDE, skills.control);
+    const wide = away * atStage(WIDE, control);
     const fast = flat && can('flat') ? 'flat' : 'topspin';
 
     if (late) {

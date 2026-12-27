@@ -31,10 +31,12 @@ function missRate(swing: Swing, count = 3000): number {
   return (misses / count) * 100;
 }
 
-const stroke = (type: ShotType, power: number, control: number, moving: number): Swing => {
+// フォアハンドかバックハンドの段階が、球威と安定感を兼ねるストローク
+const stroke = (type: ShotType, stage: number, moving: number): Swing => {
   const { z, y, aim } = TARGETS[type]!;
   const position = { x: 0, y, z };
-  return { type, skills: { power, control }, position, aim, moving, volley: false, secondServe: false };
+  const skills = { power: stage, control: stage };
+  return { type, skills, position, aim, moving, volley: false, secondServe: false };
 };
 const serve = (
   type: ShotType,
@@ -53,26 +55,25 @@ const serve = (
 });
 
 describe('設計書のミス率との一致 (差4ポイント以内)', () => {
-  it.each<[ShotType, number, number, number, number]>([
-    ['topspin', 0, 0, 13, 33],
-    ['topspin', 5, 0, 7, 31],
-    ['topspin', 0, 5, 3, 12],
-    ['topspin', 5, 5, 1, 15],
-    ['slice', 0, 0, 16, 25],
-    ['slice', 5, 0, 11, 17],
-    ['slice', 0, 5, 6, 10],
-    ['slice', 5, 5, 2, 7],
-    ['lob', 0, 0, 14, 41],
-    ['lob', 0, 5, 5, 28],
-    ['drop', 0, 0, 22, 48],
-    ['drop', 0, 5, 10, 36],
-    ['flat', 0, 0, 12, 41],
-    ['flat', 5, 0, 8, 33],
-    ['flat', 0, 5, 3, 26],
-    ['flat', 5, 5, 2, 15],
-  ])('%s 球威%i 安定感%i 停止%i%% 全速%i%%', (type, power, control, still, running) => {
-    expect(Math.abs(missRate(stroke(type, power, control, 0)) - still)).toBeLessThan(4);
-    expect(Math.abs(missRate(stroke(type, power, control, 1)) - running)).toBeLessThan(4);
+  it.each<[ShotType, number, number, number]>([
+    ['topspin', 0, 13, 33],
+    ['topspin', 2, 8, 34],
+    ['topspin', 5, 1, 15],
+    ['slice', 0, 16, 25],
+    ['slice', 2, 11, 20],
+    ['slice', 5, 2, 7],
+    ['lob', 0, 15, 42],
+    ['lob', 2, 11, 36],
+    ['lob', 5, 5, 28],
+    ['drop', 0, 21, 47],
+    ['drop', 2, 17, 43],
+    ['drop', 5, 10, 36],
+    ['flat', 0, 12, 41],
+    ['flat', 2, 8, 33],
+    ['flat', 5, 2, 15],
+  ])('%s %i段階 停止%i%% 全速%i%%', (type, stage, still, running) => {
+    expect(Math.abs(missRate(stroke(type, stage, 0)) - still)).toBeLessThan(4);
+    expect(Math.abs(missRate(stroke(type, stage, 1)) - running)).toBeLessThan(4);
   });
 
   it.each<[ShotType, number, number, number, number]>([
@@ -87,9 +88,9 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
     expect(Math.abs(at({ x: -3.9, z: -6.1 }) - edge)).toBeLessThan(4);
   });
 
-  it.each([2, 5])('球威%iのフラットは、打点が高いほどミスしにくい', (power) => {
+  it.each([2, 5])('%i段階のフラットは、打点が高いほどミスしにくい', (stage) => {
     const at = (y: number) => {
-      const swing = stroke('flat', power, 0, 0);
+      const swing = stroke('flat', stage, 0);
       return missRate({ ...swing, position: { ...swing.position, y } });
     };
     expect(at(1.8)).toBeLessThan(at(1.3));
@@ -97,7 +98,8 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
   });
 
   it('球威を上げてもロブのミス率は変わらない', () => {
-    expect(missRate(stroke('lob', 5, 2, 0))).toBe(missRate(stroke('lob', 0, 2, 0)));
+    const lob = (power: number) => missRate({ ...stroke('lob', 2, 0), skills: { power, control: 2 } });
+    expect(lob(5)).toBe(lob(0));
   });
 
   it('セカンドサーブは入りやすい', () => {
@@ -107,14 +109,14 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
 });
 
 it('フラットは打てるどの打点からもネットを越えて狙いに届く', () => {
-  for (const power of [0, 5]) {
+  for (const stage of [0, 5]) {
     for (const z of [0.7, 1.5, 4, 8, 17]) {
       for (const y of [1.3, 2, 2.7]) {
         for (const aim of [{ x: 0, z: -6.5 }, { x: 3.8, z: -10.3 }]) {
           const { position, netClearance } = findLanding(
-            plan({ ...stroke('flat', power, 0, 0), position: { x: -2, y, z }, aim }),
+            plan({ ...stroke('flat', stage, 0), position: { x: -2, y, z }, aim }),
           );
-          const label = `球威${power} z=${z} y=${y} 深さ${-aim.z}`;
+          const label = `${stage}段階 z=${z} y=${y} 深さ${-aim.z}`;
           expect(netClearance, label).toBeGreaterThan(0);
           expect(Math.hypot(position.x - aim.x, position.z - aim.z), label).toBeLessThan(0.3);
         }
@@ -125,7 +127,7 @@ it('フラットは打てるどの打点からもネットを越えて狙いに�
 
 describe('ボレー', () => {
   const volley = (type: ShotType, z: number, y: number, moving = 0): Swing => ({
-    ...stroke('topspin', 2, 2, moving),
+    ...stroke('topspin', 2, moving),
     type,
     position: { x: 0, y, z },
     aim: type === 'drop' ? { x: 1.5, z: -2.5 } : { x: 2.2, z: -8.5 },

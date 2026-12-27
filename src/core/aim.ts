@@ -49,7 +49,7 @@ const FULL_POWER: Power = { speed: 1, spin: 1 };
 
 export function launchOf(
   type: ShotType,
-  // 球威の段階
+  // 打球に使う球威の段階
   stage: number,
   position: Vec3,
   speed: number,
@@ -69,7 +69,7 @@ export function launchOf(
 // 狙った場所に落ちる打ち出しの計算
 export function aimShot(
   type: ShotType,
-  // 球威の段階
+  // 打球に使う球威の段階
   stage: number,
   position: Vec3,
   aim: AimPoint,

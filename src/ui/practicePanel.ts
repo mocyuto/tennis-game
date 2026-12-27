@@ -1,4 +1,4 @@
-import { SHOT_TYPES, type ShotType } from '../core/shots';
+import { SHOTS, SHOT_TYPES, type ShotType } from '../core/shots';
 import { MAX_STAGE } from '../core/skills';
 import { SHOT_COLORS } from '../render/style';
 import { SHOT_LABELS } from './labels';
@@ -31,7 +31,7 @@ export class PracticePanel {
           </button>`,
         ).join('')}
       </div>
-      <label>球威の段階 <output></output>
+      <label><span class="stage-name"></span>の段階 <output></output>
         <input type="range" name="power" min="0" max="${MAX_STAGE}" />
       </label>
       <label class="check"><input type="checkbox" name="side" />横から見る</label>
@@ -75,6 +75,7 @@ export class PracticePanel {
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-shot]')) {
       button.setAttribute('aria-pressed', String(button.dataset.shot === shot));
     }
+    this.find('.stage-name').textContent = SHOTS[shot].serve ? '球威' : 'フォアハンド・バックハンド';
     this.find('output').textContent = String(power);
     this.input('power').value = String(power);
     this.input('side').checked = camera === 'side';

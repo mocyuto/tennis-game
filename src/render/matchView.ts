@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, STEPS_PER_SECOND } from '../core/ball';
 import { HALF_LENGTH } from '../core/court';
-import { REACH, SERVE_HEIGHT, endOf, predictLanding, timeOf, type MatchState } from '../core/match';
+import {
+  REACH,
+  SERVE_HEIGHT,
+  endOf,
+  isForehand,
+  predictLanding,
+  timeOf,
+  type MatchState,
+} from '../core/match';
 import { runRatio, type Point } from '../core/player';
 import type { Side } from '../core/score';
 import type { ShotType } from '../core/shots';
@@ -175,9 +183,9 @@ export class MatchView {
 
     let prepare: Motion['prepare'] = null;
     if (phase.name === 'rally' && ball && ball.hitter !== side && player.reserved) {
-      const dx = (ball.position.x - player.position.x) * end;
-      const distance = Math.hypot(dx, ball.position.z - player.position.z);
-      if (distance < PREPARE_DISTANCE) prepare = dx >= 0 ? 1 : -1;
+      const { position } = player;
+      const distance = Math.hypot(ball.position.x - position.x, ball.position.z - position.z);
+      if (distance < PREPARE_DISTANCE) prepare = isForehand(position, ball.position, side) ? 1 : -1;
     }
     return {
       forward: -player.velocity.z * end,
