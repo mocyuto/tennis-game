@@ -20,11 +20,14 @@ function slotOf({ code, target }: KeyboardEvent): Slot | null {
   return digit && ((Number(digit[1]) - 1) as Slot);
 }
 
-type Press = { source: string; from: number; to: number | null };
+// shiftは、指を左右にずらした割合 (-1〜1)
+type Press = { source: string; from: number; to: number | null; shift: number };
 
 export class Controls {
   // 画面上のマウス位置
   pointer: { x: number; y: number } | null = null;
+  // 指で操作するスティックの傾き (-1〜1)
+  stick: Point = { x: 0, z: 0 };
   private readonly pressed = new Set<string>();
   private slot: Slot | null = null;
   private clicked = false;
@@ -62,19 +65,26 @@ export class Controls {
     window.addEventListener('mouseup', (event) => this.release(`mouse${event.button}`));
   }
 
-  private choose(slot: Slot, source: string): void {
+  choose(slot: Slot, source: string): void {
     this.slot = slot;
-    this.press = { source, from: performance.now(), to: null };
+    this.press = { source, from: performance.now(), to: null, shift: 0 };
   }
 
-  private release(source: string): void {
+  drag(source: string, shift: number): void {
+    for (const press of [this.press, this.held]) {
+      if (press?.source === source) press.shift = shift;
+    }
+  }
+
+  release(source: string): void {
     for (const press of [this.press, this.held]) {
       if (press?.source === source) press.to ??= performance.now();
     }
   }
 
-  private releaseAll(): void {
+  releaseAll(): void {
     this.pressed.clear();
+    this.stick = { x: 0, z: 0 };
     for (const press of [this.press, this.held]) if (press) this.release(press.source);
   }
 
@@ -90,12 +100,17 @@ export class Controls {
     return Math.min(1, ((to ?? performance.now()) - from) / 1000 / FULL_HOLD);
   }
 
+  // 指を左右にずらした割合。長押しの割合と同じ間だけ保持
+  get shift(): number {
+    return this.held?.shift ?? 0;
+  }
+
   resetHold(): void {
     this.held = null;
   }
 
   get move(): Point {
-    const move = { x: 0, z: 0 };
+    const move = { ...this.stick };
     for (const [code, { x, z }] of Object.entries(MOVES)) {
       if (!this.pressed.has(code)) continue;
       move.x += x;

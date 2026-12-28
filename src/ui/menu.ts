@@ -2,6 +2,7 @@ import { xpToNext, type Progress } from '../core/progress';
 import { MAX_LEVEL, MIN_LEVEL } from '../core/shots';
 import type { Score } from '../core/score';
 import { POINTS_PER_LEVEL } from '../core/skills';
+import { TOUCH } from '../input/device';
 import { createSkillPanel } from './skillPanel';
 
 const TITLE = 'テニスゲーム';
@@ -11,6 +12,19 @@ const OPPONENTS = [
   { offset: 0, label: '同じ相手' },
   { offset: 1, label: '1高い相手' },
 ];
+
+const KEYS = `
+  <dt>移動</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd>
+  <dt>コース</dt><dd>マウスを左右に動かす</dd>
+  <dt>打つ</dt><dd>クリック、<kbd>スペース</kbd>、または <kbd>1</kbd>〜<kbd>5</kbd></dd>
+  <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>`;
+
+const TOUCHES = `
+  <dt>画面</dt><dd>横向きで遊ぶ</dd>
+  <dt>移動</dt><dd>画面の左側に指を置いて動かす</dd>
+  <dt>打つ</dt><dd>右下の球種を押す</dd>
+  <dt>コース</dt><dd>球種を押したまま、指を左右にずらす</dd>
+  <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>`;
 
 function levelBar({ level, xp }: Progress): string {
   const max = level >= MAX_LEVEL;
@@ -51,13 +65,8 @@ export class Menu {
         <div class="skill-slot"></div>
         <section>
           <h2>操作</h2>
-          <dl>
-            <dt>移動</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd>
-            <dt>コース</dt><dd>マウスを左右に動かす</dd>
-            <dt>打つ</dt><dd>クリック、<kbd>スペース</kbd>、または <kbd>1</kbd>〜<kbd>5</kbd></dd>
-            <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>
-          </dl>
-          <p>球が届く前に押しておくと、足元の輪に入ったところで打ちます。輪が白いとき（止まっているとき）はミスしにくく、オレンジのときはミスしやすくなります。止まって打つには、球の少し手前でキーを離します。間に合わないときはスライスが安全です。フラットを覚えると、高く弾んだ球をスペースで速く打ち込めます。</p>
+          <dl>${TOUCH ? TOUCHES : KEYS}</dl>
+          <p>球が届く前に押しておくと、足元の輪に入ったところで打ちます。輪が白いとき（止まっているとき）はミスしにくく、オレンジのときはミスしやすくなります。止まって打つには、球の少し手前で${TOUCH ? '指' : 'キー'}を離します。間に合わないときはスライスが安全です。フラットを覚えると、高く弾んだ球を${TOUCH ? '' : 'スペースで'}速く打ち込めます。</p>
         </section>
       </div>
       <div class="more">

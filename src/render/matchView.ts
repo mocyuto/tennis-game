@@ -14,6 +14,7 @@ import { runRatio, type Point } from '../core/player';
 import type { Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { lerp, type Vec3 } from '../core/vec';
+import { TOUCH } from '../input/device';
 import { Character, type Motion, type Relative } from './character';
 import type { Look } from './look';
 import type { CourtScene } from './scene';
@@ -23,6 +24,8 @@ import { Trail } from './trail';
 const BALL_SCALE = 2.2;
 const PREPARE_DISTANCE = 11;
 const TOSS_SECONDS = 0.6;
+// 選手の左右の動きをカメラが追う割合。指での操作では、右下の球種に隠れない値
+const FOLLOW = TOUCH ? 0.7 : 0.45;
 
 type Hit = { type: ShotType; at: Relative };
 
@@ -226,7 +229,7 @@ export class MatchView {
     // 前に出ているときも、背後の落下予測点が映る位置まで後退
     const landing = this.landing.visible ? Math.min(this.landing.position.z - 1.5, 12) : 0;
     const depth = Math.max(this.focus.z, 9, landing);
-    const position = new THREE.Vector3(this.focus.x * 0.45, 7.2, depth + 11);
+    const position = new THREE.Vector3(this.focus.x * FOLLOW, 7.2, depth + 11);
     camera.position.lerp(position, 1 - Math.exp(-seconds * 4));
     camera.lookAt(camera.position.x * 0.6, 0.4, camera.position.z - 21);
   }

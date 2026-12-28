@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { aimShot, clampAim, depthOf, type AimPoint } from './aim';
+import { aimShot, clampAim, courseOf, depthOf, type AimPoint } from './aim';
 import { simulateFlight, summarizeFlight } from './ball';
-import { HALF_LENGTH } from './court';
+import { HALF_LENGTH, SINGLES_HALF_WIDTH } from './court';
 import { SHOT_TYPES, type ShotType } from './shots';
 import { MAX_STAGE } from './skills';
 import { groundDistance, length, type Vec3 } from './vec';
@@ -156,5 +156,24 @@ describe('狙い', () => {
     ).flight.bounces[1]!.position;
     expect(mirrored.x).toBeCloseTo(-near.x, 3);
     expect(mirrored.z).toBeCloseTo(-near.z, 3);
+  });
+});
+
+describe('左右の割合によるコース', () => {
+  const W = SINGLES_HALF_WIDTH;
+
+  it.each<[string, ShotType, number, number[]]>([
+    ['ストロークはコートの幅全体', 'topspin', 3, [-W, 0, W]],
+    ['右からのサーブは左のサービスボックス', 'flatServe', 1, [-W, -W / 2, 0]],
+    ['左からのサーブは右のサービスボックス', 'flatServe', -1, [0, W / 2, W]],
+  ])('%s', (_, type, x, expected) => {
+    [-1, 0, 1].forEach((shift, i) => {
+      expect(courseOf(type, { x, z: HALF_LENGTH }, shift)).toBeCloseTo(expected[i]!);
+    });
+  });
+
+  it('割合が範囲を超えても、コートの端まで', () => {
+    expect(courseOf('topspin', BASELINE(1), 5)).toBeCloseTo(W);
+    expect(courseOf('topspin', BASELINE(1), -5)).toBeCloseTo(-W);
   });
 });

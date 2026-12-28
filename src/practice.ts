@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { bounceCue, hitCue, type Cue } from './audio/cues';
 import type { Sound } from './audio/sound';
 import { aimShot, clampAim, type AimPoint } from './core/aim';
@@ -6,6 +7,7 @@ import { HALF_LENGTH } from './core/court';
 import { SHOTS, SHOT_TYPES, type ShotType } from './core/shots';
 import { length, type Vec3 } from './core/vec';
 import type { Controls } from './input/controls';
+import { isUpright } from './input/device';
 import type { CourtScene } from './render/scene';
 import { ShotView } from './render/shotView';
 import { SHOT_COLORS } from './render/style';
@@ -67,8 +69,11 @@ export class Practice {
   update(seconds: number): void {
     const { shot, camera } = this.state;
     const { from, to } = CAMERAS[camera];
-    this.scene.camera.position.set(...from);
-    this.scene.camera.lookAt(...to);
+    const { camera: view } = this.scene;
+    view.position.set(...from);
+    view.lookAt(...to);
+    // 縦向きのスマホでも、コートの横幅が収まる距離
+    if (isUpright()) view.translateZ(view.position.distanceTo(new THREE.Vector3(...to)) * (1 / view.aspect - 1));
 
     if (this.controls.pointer) this.aim = this.scene.pick(this.controls.pointer) ?? this.aim;
     this.scene.setAim(clampAim(shot, hitPosition(shot), this.aim), SHOT_COLORS[shot]);

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { AimPoint } from '../core/aim';
+import { isUpright } from '../input/device';
 import { createCourt } from './court';
 import { Stands } from './stands';
+
+// 縦向きのスマホで映像を上へずらす、画面の高さに対する割合。style.cssの欄の高さの半分
+const PANEL_LIFT = 0.23;
 
 // 描画の土台。コート、観客席、カメラ、狙いの印
 export class CourtScene {
@@ -11,6 +15,7 @@ export class CourtScene {
   private readonly stands = new Stands();
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private hasPanel = false;
   private readonly aimMark: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -37,6 +42,12 @@ export class CourtScene {
     this.aimMark.visible = aim !== null;
     if (aim) this.aimMark.position.set(aim.x, 0.03, aim.z);
     this.aimMark.material.color.set(color);
+  }
+
+  // 操作の欄を重ねて表示するか
+  setPanel(visible: boolean): void {
+    this.hasPanel = visible;
+    this.resize();
   }
 
   // 画面上の位置に対応するコート上の座標。空を指す場合はnull
@@ -88,10 +99,12 @@ export class CourtScene {
   }
 
   private resize(): void {
-    const { innerWidth: width, innerHeight: height } = window;
+    const { clientWidth: width, clientHeight: height } = this.canvas;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(width, height);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    // 表示の大きさはCSSで指定。回転時に元の幅が残り、画面が縮小されるのを防止
+    this.renderer.setSize(width, height, false);
+    // 縦向きのスマホでは欄が下側に出るため、残りの部分の中央に映す
+    const lift = this.hasPanel && isUpright() ? height * PANEL_LIFT : 0;
+    this.camera.setViewOffset(width, height, 0, lift, width, height);
   }
 }
