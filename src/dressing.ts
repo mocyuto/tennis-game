@@ -43,7 +43,7 @@ const MOVE_SECONDS = 1.7;
 export class Dressing {
   look: Look = loadLook();
   private readonly panel: LookPanel;
-  private character: Character | null = null;
+  private readonly character = new Character();
   private time = 0;
   private turn = Math.PI;
   private saved = true;
@@ -58,25 +58,26 @@ export class Dressing {
       onRandom: () => this.change(randomLook(Math.random)),
       onClose,
     });
+    this.character.object.position.set(0, 0, STAND_Z);
+    this.character.object.visible = false;
+    scene.root.add(this.character.object);
   }
 
   setActive(active: boolean): void {
     this.root.hidden = !active;
-    this.character?.dispose();
-    this.character = null;
+    this.character.object.visible = active;
     if (!active) return;
     this.time = 0;
     this.panel.show(this.look, this.saved);
     this.panel.focus();
-    this.dress();
+    this.character.setLook(this.look);
   }
 
   update(seconds: number): void {
-    if (!this.character) return;
     this.time += seconds;
     const { camera } = this.scene;
-    camera.position.set(-0.35, 1.25, STAND_Z + 3.6);
-    camera.lookAt(-0.35, 0.82, STAND_Z);
+    camera.position.set(-0.35, 1.3, STAND_Z + 3.7);
+    camera.lookAt(-0.35, 1.05, STAND_Z);
 
     const index = Math.floor(this.time / MOVE_SECONDS) % MOVES.length;
     const motion = this.panel.showsMoves ? MOVES[index]!(this.time % MOVE_SECONDS) : STILL;
@@ -91,18 +92,6 @@ export class Dressing {
     this.look = look;
     this.saved = saveLook(look);
     this.panel.show(look, this.saved);
-    this.dress();
-  }
-
-  private dress(): void {
-    // 描画の準備を使い回すため、新しい人物を描いた後に解放
-    const previous = this.character;
-    if (previous) {
-      previous.object.removeFromParent();
-      requestAnimationFrame(() => previous.dispose());
-    }
-    this.character = new Character(this.look);
-    this.character.object.position.set(0, 0, STAND_Z);
-    this.scene.root.add(this.character.object);
+    this.character.setLook(look);
   }
 }

@@ -6,14 +6,18 @@ const choices = <K extends string>(items: Record<K, Choice>) => items;
 
 // キャラクターの組み合わせ。colorがあるものは色見本で選択
 export const LOOK_PARTS = {
+  model: {
+    label: 'タイプ',
+    choices: choices({
+      boy: { label: '男の子' },
+      girl: { label: '女の子' },
+    }),
+  },
   hairStyle: {
     label: '髪型',
     choices: choices({
       short: { label: 'ショート' },
-      spiky: { label: 'つんつん' },
-      bob: { label: 'ボブ' },
       ponytail: { label: 'ポニーテール' },
-      bun: { label: 'おだんご' },
     }),
   },
   hairColor: {
@@ -45,20 +49,14 @@ export const LOOK_PARTS = {
       green: { label: '緑', color: '#2fa36b' },
       yellow: { label: '黄', color: '#f6c445' },
       purple: { label: '紫', color: '#7e57c2' },
-    }),
-  },
-  bottoms: {
-    label: 'ウェアの形',
-    choices: choices({
-      shorts: { label: 'ショートパンツ' },
-      skirt: { label: 'スカート' },
+      pink: { label: 'ピンク', color: '#ff8fa9' },
     }),
   },
   headwear: {
     label: '頭につけるもの',
     choices: choices({
       none: { label: 'なし' },
-      cap: { label: 'キャップ' },
+      visor: { label: 'サンバイザー' },
       headband: { label: 'ヘアバンド' },
     }),
   },
@@ -71,23 +69,23 @@ export type Look = { [K in LookPart]: keyof Parts[K]['choices'] };
 export const LOOK_PART_NAMES = Object.keys(LOOK_PARTS) as LookPart[];
 
 export const DEFAULT_LOOK: Look = {
+  model: 'boy',
   hairStyle: 'short',
-  hairColor: 'brown',
-  skin: 'medium',
+  hairColor: 'black',
+  skin: 'light',
   wear: 'white',
-  bottoms: 'shorts',
-  headwear: 'headband',
+  headwear: 'none',
 };
 
-// 保存データの検証。壊れていればnull
+// 保存データの検証。選べない項目は初期値にし、形が違えばnull
 export function parseLook(value: unknown): Look | null {
   if (typeof value !== 'object' || value === null) return null;
   const source = value as Record<string, unknown>;
   const look: Record<string, string> = {};
   for (const part of LOOK_PART_NAMES) {
     const choice = source[part];
-    if (typeof choice !== 'string' || !Object.hasOwn(LOOK_PARTS[part].choices, choice)) return null;
-    look[part] = choice;
+    const valid = typeof choice === 'string' && Object.hasOwn(LOOK_PARTS[part].choices, choice);
+    look[part] = valid ? choice : DEFAULT_LOOK[part];
   }
   return look as Look;
 }
@@ -101,10 +99,13 @@ export function randomLook(rng: Rng): Look {
   return look as Look;
 }
 
-// ウェアの色が相手と重ならない見た目
+// ピンクのウェアの上は白
+const shirtOf = ({ wear }: Look) => (wear === 'pink' ? 'white' : wear);
+
+// ウェアの上の色が相手と重ならない見た目
 export function rivalLook(own: Look, rng: Rng): Look {
   for (;;) {
     const look = randomLook(rng);
-    if (look.wear !== own.wear) return look;
+    if (shirtOf(look) !== shirtOf(own)) return look;
   }
 }

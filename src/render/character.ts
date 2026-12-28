@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import type { HitKind } from '../core/match';
 import type { ShotType } from '../core/shots';
-import { HIP_HEIGHT, LEG_LENGTH, createBody, type Body } from './body';
+import { Body, HIP_HEIGHT, LEG_LENGTH, armOpen } from './body';
 import type { Look } from './look';
-import { disposeAll } from './shapes';
 
 // 体の向きを基準にした位置 (m)
 export type Relative = { right: number; up: number; forward: number };
@@ -26,7 +25,6 @@ export type Motion = {
 
 const CONTACT_SECONDS = 0.07;
 const SWING_SECONDS = 0.5;
-const SHOULDER_HEIGHT = 0.85;
 const { degToRad: deg, radToDeg, clamp } = THREE.MathUtils;
 
 // 角度は度。腕のpitchは0で真下、90で前、180で真上。yawは正で左
@@ -67,7 +65,7 @@ const TOSS: Pose = {
   offYaw: 10, offPitch: 172, offElbow: 0,
 };
 const SERVE_CONTACT: Pose = {
-  twist: 12, lean: 10, crouch: -0.02, hop: 0.4,
+  twist: 12, lean: 10, crouch: -0.02, hop: 0.52,
   armYaw: -8, armPitch: 174, elbow: 0, racket: 0, face: 0,
   offYaw: 0, offPitch: 50, offElbow: 80,
 };
@@ -78,8 +76,8 @@ const SERVE_FINISH: Pose = {
 };
 const WON: Pose = {
   twist: 0, lean: -8, crouch: 0, hop: 0,
-  armYaw: -20, armPitch: 165, elbow: 15, racket: 0, face: 0,
-  offYaw: 15, offPitch: 120, offElbow: 95,
+  armYaw: -65, armPitch: 118, elbow: 58, racket: 8, face: 0,
+  offYaw: 70, offPitch: 66, offElbow: 118,
 };
 const LOST: Pose = {
   twist: 0, lean: 24, crouch: 0.03, hop: 0,
@@ -87,25 +85,45 @@ const LOST: Pose = {
   offYaw: 5, offPitch: 0, offElbow: 5,
 };
 
-// 球のある方向へ腕を伸ばす打点の姿勢
-function contactPose({ right, up, forward }: Relative): Pose {
+// 球のある方向へ腕を伸ばす打点の姿勢。近い球では肘を曲げてラケットの中心を合わせる
+function contactPose({ right, up, forward }: Relative, body: Body): Pose {
   const side = right >= 0 ? 1 : -1;
-  const rise = up - SHOULDER_HEIGHT;
-  const distance = Math.hypot(right, rise, forward) || 1;
-  const twist = side * -12;
-  const yaw = radToDeg(Math.atan2(-right, Math.max(0.1, forward)));
-  return {
-    twist, lean: 10, crouch: up < 0.6 ? 0.12 : 0.03, hop: up > 1.9 ? 0.16 : 0,
-    armYaw: side * -clamp(Math.abs(yaw), 25, 100) - twist,
-    armPitch: clamp(radToDeg(Math.acos(clamp(-rise / distance, -1, 1))), 25, 172),
+  const [twist, lean] = [side * -12, 10];
+  const crouch = up < 0.6 ? 0.12 : 0.03;
+  const hop = up > 2.1 ? 0.16 : 0;
+  const pose: Pose = {
+    twist, lean, crouch, hop,
+    armYaw: 0, armPitch: 60, elbow: 0, racket: 0,
     // 高い打点ほど正面に向ける面
-    elbow: 8, racket: 0, face: up > 1.6 ? 20 : 90,
+    face: up > 1.6 ? 20 : 90,
     offYaw: side < 0 ? 40 : 0, offPitch: side < 0 ? 70 : 45, offElbow: side < 0 ? 15 : 70,
   };
+  if (!body.arm) return pose;
+
+  // 上体の向きから見た、肩から球への向き
+  const { chest, shoulder, upper, lower } = body.arm;
+  const torso = new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(-lean), deg(twist), 0, 'YXZ'));
+  const toBall = new THREE.Vector3(right, up - hop + body.drop(crouch), -forward)
+    .sub(chest)
+    .applyQuaternion(torso.invert())
+    .sub(shoulder);
+  const distance = toBall.length() || 1;
+  const cos = (distance ** 2 - upper ** 2 - lower ** 2) / (2 * upper * lower);
+  const elbow = Math.acos(clamp(cos, -0.5, 1));
+  const lead = Math.atan2(lower * Math.sin(elbow), upper + lower * Math.cos(elbow));
+  pose.elbow = radToDeg(elbow);
+  // 脇の開きは腕の上げ方で変わるため、繰り返しで合わせる
+  for (let i = 0; i < 3; i++) {
+    const to = toBall.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), -armOpen(deg(pose.armPitch)));
+    const yaw = radToDeg(Math.atan2(-to.x, Math.max(0.05, -to.z)));
+    pose.armYaw = side * -clamp(side * -yaw, 0, 100);
+    pose.armPitch = clamp(radToDeg(Math.acos(clamp(-to.y / distance, -1, 1)) - lead), -40, 172);
+  }
+  return pose;
 }
 
 // 球種ごとの振り抜き。sideは1でフォアハンド、-1でバックハンド
-function finishPose({ type, kind, at }: Hit): Pose {
+function finishPose({ type, kind, at }: Hit, body: Body): Pose {
   const side = at.right >= 0 ? 1 : -1;
   const base: Pose = { ...READY, lean: 8, crouch: 0.02, offYaw: 20 * side, offPitch: 45 };
   if (kind === 'volley') {
@@ -116,7 +134,7 @@ function finishPose({ type, kind, at }: Hit): Pose {
       return {
         ...base,
         twist: side * 22, lean: 18, crouch: 0.09,
-        armYaw: side * 5, armPitch: Math.min(62, contactPose(at).armPitch - 5), elbow: 5, racket: 20, face: 60,
+        armYaw: side * 5, armPitch: Math.min(62, contactPose(at, body).armPitch - 5), elbow: 5, racket: 20, face: 60,
       };
     case 'lob':
       return { ...base, twist: side * 15, lean: -4, armYaw: side * 5, armPitch: 160, elbow: 12, racket: 0 };
@@ -129,11 +147,11 @@ function finishPose({ type, kind, at }: Hit): Pose {
   }
 }
 
-function poseFor({ prepare, tossing, hit, result }: Motion): Pose {
+function poseFor({ prepare, tossing, hit, result }: Motion, body: Body): Pose {
   if (hit && hit.age < SWING_SECONDS) {
     const contact = hit.age < CONTACT_SECONDS;
     if (hit.kind === 'serve') return contact ? SERVE_CONTACT : SERVE_FINISH;
-    return contact ? contactPose(hit.at) : finishPose(hit);
+    return contact ? contactPose(hit.at, body) : finishPose(hit, body);
   }
   if (result) return result === 'won' ? WON : LOST;
   if (tossing) return TOSS;
@@ -143,8 +161,8 @@ function poseFor({ prepare, tossing, hit, result }: Motion): Pose {
 
 // 見た目の組み合わせと動きを持つ、右利きの人物。-zが正面
 export class Character {
-  readonly object: THREE.Group;
-  private readonly body: Body;
+  private readonly body = new Body();
+  readonly object = this.body.object;
   private pose: Pose = { ...READY };
   private stride = 0;
   private time = Math.random() * 10;
@@ -155,13 +173,12 @@ export class Character {
   private cheerSize = 0;
   private gaze = { yaw: 0, pitch: 0 };
 
-  constructor(look: Look) {
-    this.body = createBody(look);
-    this.object = this.body.object;
+  setLook(look: Look): void {
+    this.body.setLook(look);
   }
 
-  dispose(): void {
-    disposeAll(this.object);
+  get palm(): THREE.Vector3 | null {
+    return this.body.palm;
   }
 
   update(current: Motion, seconds: number): void {
@@ -173,7 +190,7 @@ export class Character {
     this.cheerSize += (size - this.cheerSize) * (1 - Math.exp(-seconds * 12));
     this.cheering = this.cheerSize > 0.01 ? this.cheering + seconds : 0;
     const contact = swinging && motion.hit!.age < CONTACT_SECONDS;
-    const target = poseFor(motion);
+    const target = poseFor(motion, this.body);
     const blend = 1 - Math.exp(-seconds * (contact ? 55 : swinging ? 17 : 11));
     for (const key of Object.keys(target) as (keyof Pose)[]) {
       this.pose[key] += (target[key] - this.pose[key]) * blend;
@@ -188,7 +205,7 @@ export class Character {
     this.lookAtBall(motion, seconds);
 
     const mood = swinging ? 'effort' : motion.result === 'won' ? 'happy' : motion.result === 'lost' ? 'sad' : 'normal';
-    this.body.head.update(mood, -deg((35 + Math.sin(this.stride * 2) * 10) * run), seconds);
+    this.body.update(mood, seconds);
   }
 
   private moveUpperBody(motion: Motion, swinging: boolean, seconds: number): void {
@@ -228,7 +245,6 @@ export class Character {
     this.object.position.y = pose.hop + cheer;
 
     const bend = Math.acos(clamp((LEG_LENGTH - drop) / LEG_LENGTH, 0, 1));
-    let reach = 0;
     body.legs.forEach(({ hip, knee, ankle }, i) => {
       const side = i === 0 ? 1 : -1;
       const phase = this.stride + i * Math.PI;
@@ -236,12 +252,9 @@ export class Character {
       const lift = Math.max(0, Math.cos(phase)) * 1.25 * run;
       const spread = 0.13 * (1 - run);
       hip.rotation.set(bend + swing + lift * 0.35, 0, side * spread);
-      reach = Math.max(reach, Math.abs(Math.sin(hip.rotation.x)));
       knee.rotation.x = -2 * bend - lift;
       ankle.rotation.set(bend - swing * 0.4 + lift * 0.3, 0, -side * spread);
     });
-    // 太ももの振りに合わせて前後に広がるスカート
-    body.skirt?.spread(reach * 0.72);
   }
 
   private lookAtBall({ ball, result }: Motion, seconds: number): void {
@@ -255,7 +268,7 @@ export class Character {
     this.gaze.pitch += (clamp(pitch, result ? -0.8 : -0.5, 0.7) - this.gaze.pitch) * follow;
 
     // 体のひねりと前傾の打ち消し
-    this.body.head.object.rotation.set(
+    this.body.head.rotation.set(
       this.gaze.pitch + deg(lean) * 0.9,
       this.gaze.yaw - deg(twist),
       0,
