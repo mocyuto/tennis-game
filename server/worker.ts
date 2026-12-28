@@ -22,7 +22,7 @@ const COUNT_MS = 10_000;
 const ADVANCE_MS = 1000 / 30;
 
 // 接続ごとに、休止しても残す内容
-type Entry = { level: number; look: Look };
+type Entry = { level: number; tiebreak: boolean; look: Look };
 
 const newCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => CODE_LETTERS[byte % 32]).join('');
@@ -91,7 +91,8 @@ export class Room extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [side === '0' ? '0' : '1']);
     const look = parseLook(Object.fromEntries(searchParams)) ?? DEFAULT_LOOK;
-    server.serializeAttachment({ level: levelOf(searchParams) ?? MIN_LEVEL, look } satisfies Entry);
+    const tiebreak = searchParams.get('tiebreak') === '1';
+    server.serializeAttachment({ level: levelOf(searchParams) ?? MIN_LEVEL, tiebreak, look } satisfies Entry);
     if (host) this.start(host, server);
     else this.send(0, { kind: 'room', code });
     await this.ctx.storage.setAlarm(Date.now() + (host ? MATCH_MS : WAIT_MS));
@@ -131,11 +132,11 @@ export class Room extends DurableObject<Env> {
     return this.leave();
   }
 
-  // 部屋を作った人のレベルに、2人ともそろえた試合
+  // 部屋を作った人が選んだレベルと形式の試合
   private start(host: WebSocket, guest: WebSocket): void {
     const entries = [host, guest].map((socket) => socket.deserializeAttachment() as Entry);
-    const { level } = entries[0]!;
-    const match = new HostedMatch(level, Math.random);
+    const { level, tiebreak } = entries[0]!;
+    const match = new HostedMatch(level, Math.random, tiebreak);
     this.match = match;
     this.startedAt = Date.now();
     this.sendEach((side) => {

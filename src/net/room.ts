@@ -18,8 +18,8 @@ const REASONS: Record<number, string> = {
   [CLOSE.busy]: '混み合っています。1分ほど待ってください。',
 };
 
-// 新しい部屋のレベル、または相手の部屋の合言葉
-export type Entry = { level: number } | { code: string };
+// 新しい部屋のレベルと形式、または相手の部屋の合言葉
+export type Entry = { level: number; tiebreak: boolean } | { code: string };
 export type Room = { send: (timed: TimedInput) => void; close: () => void };
 
 export function enterRoom(
@@ -29,7 +29,10 @@ export function enterRoom(
   onEnd: (reason: string) => void,
 ): Room {
   const params = new URLSearchParams(look);
-  if ('level' in entry) params.set('level', String(entry.level));
+  if ('level' in entry) {
+    params.set('level', String(entry.level));
+    if (entry.tiebreak) params.set('tiebreak', '1');
+  }
   const path = 'code' in entry ? `/rooms/${encodeURIComponent(entry.code)}` : '/rooms';
   const socket = new WebSocket(`${SERVER_URL}${path}?${params}`);
   let opened = false;

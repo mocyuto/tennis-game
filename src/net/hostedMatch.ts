@@ -19,8 +19,8 @@ const LEAVE_AFTER = 30 * STEPS_PER_SECOND;
 // 合言葉を送るために画面を離れている人を待つ時間
 const ARRIVE_AFTER = (WAIT_MS / 1000) * STEPS_PER_SECOND;
 
-export const createFriendMatch = (level: number): MatchState =>
-  createMatch([level, level], 0, [evenSkills(level), evenSkills(level)]);
+export const createFriendMatch = (level: number, tiebreak = false): MatchState =>
+  createMatch([level, level], 0, [evenSkills(level), evenSkills(level)], tiebreak);
 
 // サーバーで進める試合。nowは、試合開始からの経過をtickで表した時刻
 export class HostedMatch {
@@ -35,8 +35,9 @@ export class HostedMatch {
   constructor(
     level: number,
     private readonly rng: Rng,
+    tiebreak = false,
   ) {
-    this.state = createFriendMatch(level);
+    this.state = createFriendMatch(level, tiebreak);
   }
 
   receive(side: Side, { tick, at, input }: TimedInput, now: number): void {

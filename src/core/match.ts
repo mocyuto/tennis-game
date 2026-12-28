@@ -120,6 +120,7 @@ export function createMatch(
   levels: [number, number],
   server: Side = 0,
   skills: [Skills, Skills] = [NEW_SKILLS, NEW_SKILLS],
+  tiebreak = false,
 ): MatchState {
   const player = (side: Side): Player => ({
     position: { x: 0, z: 0 },
@@ -134,7 +135,7 @@ export function createMatch(
     players: [player(0), player(1)],
     ball: null,
     phase: { name: 'serve', windup: null },
-    score: NEW_SCORE,
+    score: { ...NEW_SCORE, tiebreak },
     server,
     secondServe: false,
     shots: 0,
@@ -326,10 +327,12 @@ function pauseUntil(state: MatchState, seconds: number): Phase {
 
 function endPoint(state: MatchState, winner: Side, reason: LossReason): MatchState {
   const { score, gameWon } = winPoint(state.score, winner);
+  // タイブレークは、最初の1ポイントの後、2ポイントごとに交代
+  const serverChanges = score.tiebreak ? !servesFromRight(score) : gameWon;
   return {
     ...state,
     score,
-    server: gameWon ? other(state.server) : state.server,
+    server: serverChanges ? other(state.server) : state.server,
     secondServe: false,
     phase: pauseUntil(state, PAUSE_AFTER_POINT),
     events: [...state.events, { kind: 'point', winner, reason, gameWon }],

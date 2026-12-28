@@ -91,6 +91,14 @@ kbd {
   font-size: 16px;
 }
 
+#hud .score caption {
+  padding: 4px 12px;
+  border-radius: 6px 6px 0 0;
+  background: #2a4563;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 #hud .score td,
 #hud .score th {
   padding: 6px 12px;
@@ -606,6 +614,15 @@ kbd {
   font-size: 16px;
 }
 
+/* 形式とレベルの下に、横幅いっぱいのボタン */
+#menu .create {
+  flex-wrap: wrap;
+}
+
+#menu .create button {
+  flex-basis: 100%;
+}
+
 #menu .enter button:enabled {
   --face: #ffb52e;
   --edge: #d9801a;
@@ -623,6 +640,10 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 20px;
+}
+
+#menu .create select {
+  flex: auto;
 }
 
 #menu .enter input {
@@ -1048,6 +1069,11 @@ kbd {
 .touch #hud .message {
   top: max(16%, calc(var(--top) + 60px));
   font-size: 22px;
+}
+
+/* タイブレークの見出しで高くなった得点表の下 */
+.touch #hud .score:has(caption:not([hidden])) ~ .message {
+  top: max(16%, calc(var(--top) + 88px));
 }
 
 .touch #hud .practice {

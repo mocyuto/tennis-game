@@ -49,7 +49,11 @@ export function mirror(state: MatchState): MatchState {
       hitter: other(ball.hitter),
     },
     phase: turnPhase(phase),
-    score: { points: [score.points[1], score.points[0]], games: [score.games[1], score.games[0]] },
+    score: {
+      ...score,
+      points: [score.points[1], score.points[0]],
+      games: [score.games[1], score.games[0]],
+    },
     server: other(server),
     events: events.map(turnEvent),
   };

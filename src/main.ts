@@ -61,7 +61,7 @@ const menu = new Menu(
   ONLINE ? () => showLobby() : null,
 );
 const lobby = new Lobby(element('menu'), {
-  onCreate: (level) => enter({ level }),
+  onCreate: (level, tiebreak) => enter({ level, tiebreak }),
   onJoin: (code) => enter({ code }),
   onLeave: () => showLobby(),
   onAgain: () => showLobby(),
