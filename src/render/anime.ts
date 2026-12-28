@@ -24,8 +24,8 @@ const TONES: Record<string, Tone> = {
   Shoes: CLOTH,
   Socks: CLOTH,
   Skin: BODY,
-  // 顔は影を絵で描くため、全体を日なたに
-  FaceSkin: { ...BODY, shift: 1 },
+  // 口元まで影が広がらないよう、体より狭い影
+  FaceSkin: { ...BODY, shift: 0.1 },
   FaceInk: DRAWING,
   FaceBrow: DRAWING,
   HairShort: HAIR,

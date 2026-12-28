@@ -237,7 +237,6 @@ PCとスマホのブラウザで遊ぶ3Dのシングルス。CPUのほか、離�
 | 髪の色 | 紺（初期値）、黒、茶、金、赤、銀、青 |
 | 肌の色 | 明るめ、普通、小麦色、濃いめ |
 | ウェアの色 | 白、赤、青、緑、黄、紫、ピンク |
-| 頭につけるもの | なし、サンバイザー、ヘアバンド |
 
 - 見た目は強さや当たり判定に影響しない。
 - 保存した見た目に今は選べない項目があれば、その項目だけ初期値にする。
@@ -318,7 +317,7 @@ function step(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: Rng): 
 
 PRでは、GitHub Actionsでテストとビルドをする。`main` に入った内容は、同じテストとビルドをしてから https://mocyuto.github.io/tennis-game/ に公開する。
 
-キャラクターのモデルは、VRoid Studioの公式サンプル（CC0、[入手元](https://opengameart.org/content/vroid-studio-cc0-models)）の `Base_Male` と `Base_Female` をもとに `tools/build_models.py` で作る。体と服はサンプルのものを使い、顔の形、表情の絵、髪は `tools/models/` で作る。男女それぞれ1ファイル（約2.8 MB）に2つの髪型を含み、色はブラウザで塗る。読み込みと、髪の揺れには `@pixiv/three-vrm` を使う。スカートは太ももの動きに合わせて動かす。
+キャラクターのモデルは、VRoid Studioの公式サンプル（CC0、[入手元](https://opengameart.org/content/vroid-studio-cc0-models)）の `Base_Male` と `Base_Female` をもとに `tools/build_models.py` で作る。体と服はサンプルのものを使い、顔の形、表情の絵、髪は `tools/models/` で作る。男女それぞれ1ファイル（約2.0 MB）に2つの髪型を含み、色はブラウザで塗る。読み込みと、髪の揺れには `@pixiv/three-vrm` を使う。スカートは太ももの動きに合わせて動かす。
 
 ラケット（`racket.glb`）と動き（`moves.json`）は、Blender 5.3で作る。動きのキーポーズは `tools/moves/clips.py` にあり、直したら次のコマンドで書き出す。手首が曲がりすぎる姿勢は、書き出すときに、ひじの向きと握る位置、ラケットの傾きを少し動かして直す。末尾に `.blend` のパスを足すと、Blenderで開いて動きを確かめられるファイルも保存する。
 
