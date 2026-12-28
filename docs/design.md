@@ -281,6 +281,7 @@ src/
   dressing.ts  キャラクターの選択画面
   menuHero.ts  スタート画面、結果画面、対戦待ちの画面に立つキャラクター
   main.ts      画面の切り替え、試合と練習の進行
+public/ogp.png  SNSで共有したときのカードの画像（1200×630）
 server/        オンライン対戦のサーバー
 tools/
   build_models.py  キャラクターのモデルの作成
