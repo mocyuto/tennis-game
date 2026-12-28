@@ -1,5 +1,6 @@
 import { findLanding, spinVector, type Launch } from './ball';
 import { HALF_LENGTH, SERVICE_LINE, SINGLES_HALF_WIDTH } from './court';
+import type { Point } from './player';
 import { SHOTS, type ShotType } from './shots';
 import { atStage } from './skills';
 import { groundDistance, type Vec3 } from './vec';
@@ -26,15 +27,27 @@ const DEPTHS: Partial<Record<ShotType, readonly [number, number]>> = {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const toRad = (deg: number) => (deg * Math.PI) / 180;
 
-// 相手コート内 (サーブは対角のサービスボックス内) への補正
-export function clampAim(type: ShotType, from: Vec3, aim: AimPoint): AimPoint {
+// 狙える左右の範囲。サーブは対角のサービスボックス内
+function courseRange(type: ShotType, from: Point): [number, number] {
   const { serve } = SHOTS[type];
+  return [
+    serve && from.x < 0 ? 0 : -SINGLES_HALF_WIDTH,
+    serve && from.x >= 0 ? 0 : SINGLES_HALF_WIDTH,
+  ];
+}
+
+// 相手コート内への補正
+export function clampAim(type: ShotType, from: Vec3, aim: AimPoint): AimPoint {
   const side = from.z >= 0 ? -1 : 1;
   const minDepth = type === 'drop' ? 1.5 : 3;
-  const depth = clamp(aim.z * side, minDepth, serve ? SERVICE_LINE : HALF_LENGTH);
-  const minX = serve && from.x < 0 ? 0 : -SINGLES_HALF_WIDTH;
-  const maxX = serve && from.x >= 0 ? 0 : SINGLES_HALF_WIDTH;
-  return { x: clamp(aim.x, minX, maxX), z: depth * side };
+  const depth = clamp(aim.z * side, minDepth, SHOTS[type].serve ? SERVICE_LINE : HALF_LENGTH);
+  return { x: clamp(aim.x, ...courseRange(type, from)), z: depth * side };
+}
+
+// 左右の割合 (-1〜1) に応じた狙いのx座標。0で狙える範囲の中央
+export function courseOf(type: ShotType, from: Point, shift: number): number {
+  const [min, max] = courseRange(type, from);
+  return min + ((max - min) * (clamp(shift, -1, 1) + 1)) / 2;
 }
 
 // 長押しの割合 (0〜1) に応じた狙いの深さ。ネットからの距離 (m)

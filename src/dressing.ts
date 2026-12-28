@@ -1,5 +1,6 @@
 import type { HitKind } from './core/match';
 import type { ShotType } from './core/shots';
+import { isUpright } from './input/device';
 import { Character, type Motion, type Relative } from './render/character';
 import { randomLook, type Look } from './render/look';
 import type { CourtScene } from './render/scene';
@@ -76,8 +77,10 @@ export class Dressing {
   update(seconds: number): void {
     this.time += seconds;
     const { camera } = this.scene;
-    camera.position.set(-0.35, 1.3, STAND_Z + 3.7);
-    camera.lookAt(-0.35, 1.05, STAND_Z);
+    // 左側の欄を避けた位置。縦向きのスマホでは欄が下側
+    const x = isUpright() ? 0 : -0.35;
+    camera.position.set(x, 1.3, STAND_Z + 3.7);
+    camera.lookAt(x, 1.05, STAND_Z);
 
     const index = Math.floor(this.time / MOVE_SECONDS) % MOVES.length;
     const motion = this.panel.showsMoves ? MOVES[index]!(this.time % MOVE_SECONDS) : STILL;

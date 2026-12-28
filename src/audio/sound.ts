@@ -22,7 +22,8 @@ export class Sound {
 
   constructor() {
     // 自動再生の制限により、操作の中でのみ開始可能
-    for (const type of ['pointerdown', 'keydown'] as const) {
+    // 指での操作は、離したときのpointerupでのみ許可
+    for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
       window.addEventListener(type, () => void this.wake(), true);
     }
     // 消音の切り替えを反映した後に鳴らすため、ボタン側の処理より後に受け取り
