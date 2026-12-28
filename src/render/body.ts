@@ -7,12 +7,6 @@ import { RACKET_CENTER_Y } from './racket';
 
 export type Mood = 'normal' | 'effort' | 'happy' | 'sad';
 
-// 気分ごとの表情の強さ
-const FACES = {
-  happy: { effort: 0, happy: 0.7, sad: 0 },
-  angry: { effort: 0.5, happy: 0, sad: 0 },
-  sad: { effort: 0, happy: 0, sad: 1 },
-};
 const BLINK_EVERY = 3.4;
 const BLINK_SECONDS = 0.12;
 // 位置が飛んだとみなす、1フレームの移動 (m)
@@ -267,17 +261,13 @@ export class Body {
   }
 
   private applyFace(mood: Mood, seconds: number): void {
-    const faces = this.model!.vrm.expressionManager;
-    if (!faces) return;
-    const blend = 1 - Math.exp(-seconds * 12);
-    for (const [name, strength] of Object.entries(FACES)) {
-      const target = mood === 'normal' ? 0 : strength[mood];
-      const now = faces.getValue(name) ?? 0;
-      faces.setValue(name, now + (target - now) * blend);
-    }
-    // 笑顔では、細めた目の残りだけを閉じる
-    const blinking = (mood === 'normal' || mood === 'happy') && this.time % BLINK_EVERY < BLINK_SECONDS;
-    faces.setValue('blink', blinking ? 1 - (faces.getValue('happy') ?? 0) : 0);
+    const model = this.model!;
+    const blinking = mood === 'normal' && this.time % BLINK_EVERY < BLINK_SECONDS;
+    model.showFace(blinking ? 'blink' : mood);
+    // 笑うと顎が下がる
+    const faces = model.vrm.expressionManager;
+    const smile = faces?.getValue('happy') ?? 0;
+    faces?.setValue('happy', smile + (Number(mood === 'happy') - smile) * (1 - Math.exp(-seconds * 20)));
   }
 
   // 1でグリップを握る形

@@ -1,7 +1,8 @@
-import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import { MToonMaterial, VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toAnime } from './anime';
+import { showFace, type Face } from './face';
 import { Headwear } from './headwear';
 import { LOOK_PARTS, type Look } from './look';
 import { PaintedTexture, cloth, skin } from './paint';
@@ -10,8 +11,6 @@ import { toon, tube } from './shapes';
 import { Skirt } from './skirt';
 
 const HEAD_SCALE = 1.12;
-// 頭の骨から見た、ポニーテールの結び目
-const KNOT = new THREE.Vector3(0, 0.197, 0.109);
 
 export type Kind = Look['model'];
 
@@ -69,6 +68,9 @@ export class Model {
   // 腰の関節の元の位置
   readonly hips: THREE.Vector3;
   private readonly painted = new Map<Part, PaintedTexture>();
+  // 表情を描いた画像
+  private readonly drawings = new Set<THREE.Texture>();
+  private readonly hairLines: MToonMaterial[] = [];
   private readonly headwear: Headwear;
   private readonly hairTie: THREE.Mesh;
   private readonly skirt: Skirt;
@@ -81,7 +83,7 @@ export class Model {
     readonly racket: THREE.Group,
   ) {
     this.headwear = new Headwear(accents);
-    this.hairTie = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0115, 10, 24), accents);
+    this.hairTie = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.01, 10, 32), accents);
     toAnime(vrm);
     vrm.scene.traverse((child) => {
       child.frustumCulled = false;
@@ -99,14 +101,21 @@ export class Model {
     this.bone('rightLowerArm').add(wrist);
     const head = new THREE.Group();
     head.scale.setScalar(HEAD_SCALE);
-    this.hairTie.position.copy(KNOT);
-    this.hairTie.rotation.x = -0.5;
+    // 房の根元の骨に、房の向きで通す輪
+    const [knot, next] = ['HairTail0', 'HairTail1'].map((name) => vrm.scene.getObjectByName(name)!.position);
+    this.hairTie.position.copy(knot!);
+    this.hairTie.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), next!.clone().normalize());
+    this.hairTie.scale.z = 1.5;
     head.add(this.headwear.object, this.hairTie);
     this.bone('head').add(head);
   }
 
   bone(name: VRMHumanBoneName): THREE.Object3D {
     return this.vrm.humanoid.getNormalizedBoneNode(name)!;
+  }
+
+  showFace(face: Face): void {
+    for (const texture of this.drawings) showFace(texture, face);
   }
 
   // 姿勢を写し、髪と服を揺らす
@@ -117,12 +126,19 @@ export class Model {
 
   private preparePaint(material: PaintableMaterial): void {
     // 輪郭線の材質は名前の後ろに印が付く
-    const part = PARTS.find((name) => name === material.name.split(' ')[0]);
+    const name = material.name.split(' ')[0]!;
+    const part = PARTS.find((painted) => painted === name);
+    if (name.startsWith('Hair') && material instanceof MToonMaterial && material.isOutline) this.hairLines.push(material);
+    if (name === 'FaceInk' && material.map) {
+      material.shadeMultiplyTexture = material.map;
+      this.drawings.add(material.map);
+    }
     if (!part || !material.map) return;
     let painted = this.painted.get(part);
     if (!painted) this.painted.set(part, (painted = new PaintedTexture(material.map)));
     material.map = painted.texture;
     material.shadeMultiplyTexture = painted.texture;
+    if (part === 'FaceBrow') this.drawings.add(painted.texture);
   }
 
   paint(look: Look): void {
@@ -141,6 +157,8 @@ export class Model {
       FaceSkin: body,
     };
     for (const [part, painted] of this.painted) painted.paint(brushes[part]);
+    // 髪の輪郭線は、髪の色を暗くした色
+    for (const line of this.hairLines) line.outlineColorFactor.set(hair).multiplyScalar(0.12);
     this.accents.color.set(accent);
     this.headwear.wear(look);
     this.vrm.scene.getObjectByName('HairShort')!.visible = look.hairStyle === 'short';

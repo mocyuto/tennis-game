@@ -9,10 +9,9 @@ const BRIM_LENGTH = 0.6;
 
 // 髪の上から巻く輪の、横と前後の半径と中心
 type Fit = { x: number; z: number; center: number };
-const PONY: Fit = { x: 0.127, z: 0.144, center: 0.005 };
 const FIT: Record<Look['model'], Record<Look['hairStyle'], Fit>> = {
-  boy: { short: { x: 0.133, z: 0.142, center: -0.007 }, ponytail: PONY },
-  girl: { short: { x: 0.136, z: 0.149, center: 0.001 }, ponytail: PONY },
+  boy: { short: { x: 0.121, z: 0.134, center: -0.002 }, ponytail: { x: 0.112, z: 0.128, center: -0.009 } },
+  girl: { short: { x: 0.119, z: 0.138, center: 0.007 }, ponytail: { x: 0.112, z: 0.129, center: -0.002 } },
 };
 
 // 前へ向かって張り出し、両端が下がるつば
