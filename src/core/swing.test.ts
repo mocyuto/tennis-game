@@ -36,7 +36,7 @@ const stroke = (type: ShotType, stage: number, moving: number): Swing => {
   const { z, y, aim } = TARGETS[type]!;
   const position = { x: 0, y, z };
   const skills = { power: stage, control: stage };
-  return { type, skills, position, aim, moving, volley: false, secondServe: false };
+  return { type, skills, position, aim, moving, volley: false, shotStage: 0, secondServe: false };
 };
 const serve = (
   type: ShotType,
@@ -51,6 +51,7 @@ const serve = (
   aim,
   moving: 0,
   volley: false,
+  shotStage: 0,
   secondServe,
 });
 
@@ -86,6 +87,27 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
     const at = (aim: AimPoint) => missRate(serve(type, power, control, aim));
     expect(Math.abs(at({ x: -2.05, z: -5 }) - center)).toBeLessThan(4);
     expect(Math.abs(at({ x: -3.9, z: -6.1 }) - edge)).toBeLessThan(4);
+  });
+
+  it.each<[ShotType, number, number]>([
+    ['topspin', 4, 14],
+    ['slice', 7, 11],
+    ['lob', 6, 29],
+    ['drop', 11, 37],
+    ['flat', 3, 28],
+  ])('球種の段階が5の %s 停止%i%% 全速%i%%', (type, still, running) => {
+    const at = (moving: number) => missRate({ ...stroke(type, 0, moving), shotStage: 5 });
+    expect(Math.abs(at(0) - still)).toBeLessThan(4);
+    expect(Math.abs(at(1) - running)).toBeLessThan(4);
+  });
+
+  it.each<[ShotType, number]>([
+    ['flatServe', 8],
+    ['sliceServe', 4],
+    ['kickServe', 2],
+  ])('球種の段階が5の %s 中央%i%%', (type, center) => {
+    const swing = { ...serve(type, 0, 0, { x: -2.05, z: -5 }), shotStage: 5 };
+    expect(Math.abs(missRate(swing) - center)).toBeLessThan(4);
   });
 
   it.each([2, 5])('%i段階のフラットは、打点が高いほどミスしにくい', (stage) => {

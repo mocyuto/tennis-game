@@ -13,4 +13,17 @@ export const SHOT_LABELS: Record<ShotType, string> = {
 
 export const STROKES: ShotType[] = ['topspin', 'slice', 'lob', 'drop', 'flat'];
 export const SERVES: ShotType[] = ['flatServe', 'sliceServe', 'kickServe'];
+
+// 練習の内容とコツ
+export const STAGE_TIPS: Record<ShotType, { goal: string; tip: string }> = {
+  topspin: { goal: '奥の枠に入れる', tip: '長く押すと深くなる' },
+  slice: { goal: '左右に振られた球を返す', tip: '走りながらでもミスしにくい' },
+  lob: { goal: '前に出た相手の後ろへ落とす', tip: '長く押して奥へ上げる' },
+  drop: { goal: 'ネットの近くに落とす', tip: '短く押すと浅くなる' },
+  flat: { goal: '高く弾んだ球を打ち込む', tip: '低い球やボレーではトップスピンになる' },
+  flatServe: { goal: '対角の枠に速い球を入れる', tip: '短く押すとアウトになりにくい' },
+  sliceServe: { goal: '対角の枠に曲げて入れる', tip: '曲がった方向へ低く逃げる' },
+  kickServe: { goal: '対角の枠に高く弾ませる', tip: '入りやすく、曲がりと逆へ跳ねる' },
+};
+
 export const SLOT_KEYS = ['左クリック / 1', '右クリック / 2', 'Shift+左 / 3', 'Shift+右 / 4', 'スペース / 5'];

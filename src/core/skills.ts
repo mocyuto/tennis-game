@@ -8,8 +8,14 @@ export const POINTS_PER_LEVEL = 2;
 export const ABILITIES = ['speed', 'stop', 'forehand', 'backhand', 'power', 'control'] as const;
 export type Ability = (typeof ABILITIES)[number];
 
-// 各能力の段階 (0〜5) と、覚えた球種
-export type Skills = Record<Ability, number> & { shots: readonly ShotType[] };
+// 練習でためた、球種ごとのポイント
+export type ShotPoints = Readonly<Partial<Record<ShotType, number>>>;
+
+// 各能力の段階 (0〜5)、スキルポイントで覚えた球種、球種ごとのポイント
+export type Skills = Record<Ability, number> & {
+  shots: readonly ShotType[];
+  shotPoints: ShotPoints;
+};
 export type SkillChoice = Ability | ShotType;
 
 export const NEW_SKILLS: Skills = {
@@ -20,6 +26,7 @@ export const NEW_SKILLS: Skills = {
   power: 0,
   control: 0,
   shots: [],
+  shotPoints: {},
 };
 export const LEARNABLE_SHOTS = SHOT_TYPES.filter((type) => !SHOTS[type].basic);
 
@@ -30,8 +37,30 @@ export function atStage(value: ByStage, stage: number): number {
   return from + ((to - from) * stage) / MAX_STAGE;
 }
 
-export const isUnlocked = (type: ShotType, { shots }: Skills): boolean =>
-  SHOTS[type].basic || shots.includes(type);
+// 球種の段階1〜5になる、ポイントの合計
+const SHOT_STAGE_POINTS = [20, 60, 120, 200, 300] as const;
+const MAX_SHOT_POINTS = SHOT_STAGE_POINTS[MAX_STAGE - 1]!;
+
+// 球種の段階 (0〜5)
+export const shotStage = (type: ShotType, { shotPoints }: Skills): number =>
+  SHOT_STAGE_POINTS.filter((points) => (shotPoints[type] ?? 0) >= points).length;
+
+// 球種の次の段階までのポイント。最大の段階では0
+export const shotPointsLeft = (type: ShotType, skills: Skills): number =>
+  (SHOT_STAGE_POINTS[shotStage(type, skills)] ?? MAX_SHOT_POINTS) - (skills.shotPoints[type] ?? 0);
+
+export function addShotPoints(skills: Skills, gained: ShotPoints): Skills {
+  const shotPoints = { ...skills.shotPoints };
+  for (const type of SHOT_TYPES) {
+    const points = (shotPoints[type] ?? 0) + (gained[type] ?? 0);
+    if (points > 0) shotPoints[type] = Math.min(points, MAX_SHOT_POINTS);
+  }
+  return { ...skills, shotPoints };
+}
+
+// 最初から使えるか、スキルポイントか練習で覚えた球種
+export const isUnlocked = (type: ShotType, skills: Skills): boolean =>
+  SHOTS[type].basic || skills.shots.includes(type) || shotStage(type, skills) > 0;
 
 const isAbility = (choice: SkillChoice): choice is Ability =>
   (ABILITIES as readonly string[]).includes(choice);
@@ -54,6 +83,9 @@ export function raiseSkill(level: number, skills: Skills, choice: SkillChoice): 
     : { ...skills, shots: [...skills.shots, choice] };
 }
 
+// 振り分けの取り消し。練習でためたポイントはそのまま
+export const resetSkills = ({ shotPoints }: Skills): Skills => ({ ...NEW_SKILLS, shotPoints });
+
 // 全ポイントの無作為な振り分け。CPUで使用
 export function randomSkills(level: number, rng: Rng): Skills {
   const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)]!;
@@ -68,20 +100,30 @@ export function randomSkills(level: number, rng: Rng): Skills {
   return skills;
 }
 
-// 保存データの検証。壊れているかポイント超過ならnull
-export function parseSkills(value: unknown, level: number): Skills | null {
-  if (typeof value !== 'object' || value === null) return null;
+// 壊れた値を除いた、球種ごとのポイント
+function parseShotPoints(value: unknown): ShotPoints {
+  const saved = Object(value) as Record<string, unknown>;
+  const valid = SHOT_TYPES.filter((type) => Number.isInteger(saved[type]) && (saved[type] as number) > 0);
+  return Object.fromEntries(
+    valid.map((type) => [type, Math.min(saved[type] as number, MAX_SHOT_POINTS)]),
+  );
+}
+
+// 保存データの検証。振り分けが壊れているかポイント超過なら、未振り分け
+export function parseSkills(value: unknown, level: number): Skills {
   // フォアハンドとバックハンドがない頃の保存データは0段階
-  const saved = { forehand: 0, backhand: 0, ...value } as Record<string, unknown>;
+  const saved = { forehand: 0, backhand: 0, ...Object(value) } as Record<string, unknown>;
+  const shotPoints = parseShotPoints(saved.shotPoints);
+  const unspent = { ...NEW_SKILLS, shotPoints };
   const { speed, stop, forehand, backhand, power, control, shots } = saved;
   const stages = { speed, stop, forehand, backhand, power, control };
   const valid = Object.values(stages).every(
     (stage) => Number.isInteger(stage) && (stage as number) >= 0 && (stage as number) <= MAX_STAGE,
   );
-  if (!valid || !Array.isArray(shots)) return null;
+  if (!valid || !Array.isArray(shots)) return unspent;
   const learned = LEARNABLE_SHOTS.filter((type) => shots.includes(type));
   // 知らない球種や重複の検出
-  if (learned.length !== shots.length) return null;
-  const skills = { ...stages, shots: learned } as Skills;
-  return pointsLeft(level, skills) >= 0 ? skills : null;
+  if (learned.length !== shots.length) return unspent;
+  const skills = { ...stages, shots: learned, shotPoints } as Skills;
+  return pointsLeft(level, skills) >= 0 ? skills : unspent;
 }

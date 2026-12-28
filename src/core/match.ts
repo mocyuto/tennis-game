@@ -13,7 +13,7 @@ import {
   type Side,
 } from './score';
 import { SHOTS, type ShotType } from './shots';
-import { NEW_SKILLS, isUnlocked, type Skills } from './skills';
+import { NEW_SKILLS, isUnlocked, shotStage, type Skills } from './skills';
 import { hitBall, type Swing } from './swing';
 import type { Vec3 } from './vec';
 
@@ -100,7 +100,7 @@ export const timeOf = (state: MatchState): number => state.tick / STEPS_PER_SECO
 const serveSideX = (score: Score, server: Side): 1 | -1 =>
   servesFromRight(score) === (server === 0) ? 1 : -1;
 
-function setUpServe(state: MatchState): MatchState {
+export function setUpServe(state: MatchState): MatchState {
   const { score, server } = state;
   const x = serveSideX(score, server);
   const place = (side: Side): Player => ({
@@ -202,6 +202,7 @@ function launchBall(
     {
       type,
       skills: hitSkills(player.skills, kind, isForehand(player.position, position, side)),
+      shotStage: shotStage(type, player.skills),
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),

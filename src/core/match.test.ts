@@ -317,6 +317,7 @@ describe('途中の球', () => {
       aim: { x: 0, z: 9 },
       moving: 0,
       volley: false,
+      shotStage: 0,
       secondServe: false,
     });
     const start = flying(1, position, velocity, { x: 0.5, z });
@@ -357,9 +358,10 @@ describe('途中の球', () => {
         type: 'topspin',
         skills: { power: 2, control: 2 },
         position: { x: 0, y: 1.2, z: 2 },
-        aim: { x: ((i % 5) - 2) / 2, z: -4 },
+        aim: { x: ((i % 5) - 2) / 2, z: -5 },
         moving: 0,
         volley: true,
+        shotStage: 0,
         secondServe: false,
       });
       const start = flying(0, position, velocity, { x: 0, z: -12.7 });
