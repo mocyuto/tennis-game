@@ -7,10 +7,14 @@ import {
   LEARNABLE_SHOTS,
   MAX_STAGE,
   NEW_SKILLS,
+  addShotPoints,
   isUnlocked,
   pointsLeft,
   raiseSkill,
   randomSkills,
+  resetSkills,
+  shotPointsLeft,
+  shotStage,
   type SkillChoice,
   type Skills,
 } from './skills';
@@ -56,6 +60,34 @@ describe('振り分け', () => {
   });
 });
 
+describe('球種の段階', () => {
+  const withLob = (lob: number): Skills => ({ ...NEW_SKILLS, shotPoints: { lob } });
+
+  it.each([
+    [0, 0, 20],
+    [19, 0, 1],
+    [20, 1, 40],
+    [119, 2, 1],
+    [299, 4, 1],
+    [300, 5, 0],
+  ])('%iポイントで%i段階、次まで%iポイント', (points, stage, left) => {
+    expect(shotStage('lob', withLob(points))).toBe(stage);
+    expect(shotPointsLeft('lob', withLob(points))).toBe(left);
+  });
+
+  it('最大の段階で止まり、打っていない球種は変わらない', () => {
+    expect(addShotPoints(withLob(290), { lob: 20, drop: 3 }).shotPoints).toEqual({ lob: 300, drop: 3 });
+  });
+
+  it('練習で覚えた球種はスキルポイントを使わず、振り直しても残る', () => {
+    const skills = raiseSkill(2, withLob(20), 'speed');
+    expect(isUnlocked('lob', skills)).toBe(true);
+    expect(pointsLeft(2, skills)).toBe(1);
+    expect(raiseSkill(2, skills, 'lob')).toBe(skills);
+    expect(resetSkills(skills)).toEqual(withLob(20));
+  });
+});
+
 describe('保存データの検証', () => {
   it('保存した内容を読み戻せる', () => {
     const progress = { level: 4, xp: 20, skills: raise(4, 'control', 'kickServe') };
@@ -78,7 +110,7 @@ describe('保存データの検証', () => {
   it('フォアハンドとバックハンドがない頃の保存データは、振り分けを残して0段階になる', () => {
     const skills = { speed: 1, power: 2, stop: 0, control: 2, shots: ['lob'] };
     const progress = parseProgress({ level: 7, xp: 10, skills })!;
-    expect(progress).toEqual({ level: 7, xp: 10, skills: { ...skills, forehand: 0, backhand: 0 } });
+    expect(progress).toEqual({ level: 7, xp: 10, skills: { ...skills, forehand: 0, backhand: 0, shotPoints: {} } });
     expect(pointsLeft(7, progress.skills)).toBe(6);
   });
 
@@ -105,6 +137,16 @@ describe('保存データの検証', () => {
     ['球種の重複', { ...NEW_SKILLS, shots: ['lob', 'lob'] }],
   ])('スキルが壊れていても、レベルは残して未振り分けに戻す: %s', (_, skills) => {
     expect(parseProgress({ level: 10, xp: 0, skills })).toEqual({ level: 10, xp: 0, skills: NEW_SKILLS });
+  });
+
+  it('球種のポイントは、壊れた値だけを除いて残す', () => {
+    const shotPoints = { lob: 25, drop: 999, flat: -1, slice: '3', topspin: 1.5, smash: 4 };
+    const skills = { ...NEW_SKILLS, speed: 9, shotPoints };
+    expect(parseProgress({ level: 3, xp: 0, skills })?.skills).toEqual({
+      ...NEW_SKILLS,
+      shotPoints: { lob: 25, drop: 300 },
+    });
+    expect(parseProgress({ level: 3, xp: 0, skills: { ...NEW_SKILLS, shotPoints: 5 } })?.skills).toEqual(NEW_SKILLS);
   });
 
   it('壊れたレベルと経験値を受け付けない', () => {

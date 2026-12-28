@@ -295,6 +295,7 @@ describe('途中の球', () => {
       aim: { x: 0, z: 9 },
       moving: 0,
       volley: false,
+      shotStage: 0,
       secondServe: false,
     });
     const start = flying(1, position, velocity, { x: 0.5, z });
@@ -338,6 +339,7 @@ describe('途中の球', () => {
         aim: { x: ((i % 5) - 2) / 2, z: -5 },
         moving: 0,
         volley: true,
+        shotStage: 0,
         secondServe: false,
       });
       const start = flying(0, position, velocity, { x: 0, z: -12.7 });

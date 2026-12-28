@@ -1,18 +1,28 @@
-import type { MatchEvent, MatchState } from '../core/match';
+import { simulateFlight, summarizeFlight } from '../core/ball';
+import type { MatchEvent, MatchState, ShotEvent } from '../core/match';
+import { BALLS, GOAL, type Judged, type Practice, type Verdict } from '../core/practice';
 import { pointLabel, type Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { isUnlocked, type Skills } from '../core/skills';
+import { length } from '../core/vec';
 import type { Slot } from '../input/controls';
 import { SHOT_COLORS } from '../render/style';
-import { SERVES, SHOT_LABELS, SLOT_KEYS, STROKES } from './labels';
+import { SERVES, SHOT_LABELS, SLOT_KEYS, STAGE_TIPS, STROKES } from './labels';
 
 // 球種の表示の間を押しても反応する、周囲の余白 (px)
 const TOUCH_MARGIN = 5;
 
 const NAMES = ['あなた', 'CPU'] as const;
 const REASONS = { out: 'アウト', net: 'ネット', doubleFault: 'ダブルフォルト', notReturned: '' };
+const VERDICTS: Record<Exclude<Verdict, 'otherShot'>, string> = {
+  success: '成功',
+  offTarget: '枠の外',
+  net: 'ネット',
+  out: 'アウト',
+  missed: '打てませんでした',
+};
 
-// 試合中の得点、判定、使える球種の表示
+// 試合中の得点と判定、練習中の成績、使える球種の表示
 export class Hud {
   private shown = '';
 
@@ -27,6 +37,17 @@ export class Hud {
             <td class="games"></td><td class="points"></td></tr>`,
         ).join('')}
       </tbody></table>
+      <section class="practice">
+        <h1></h1>
+        <p class="tip"></p>
+        <p class="marks" role="img"></p>
+        <p>打った球のポイント <strong class="gained"></strong></p>
+        <dl>
+          <dt>初速</dt><dd data-shot="speed"></dd>
+          <dt>跳ねる高さ</dt><dd data-shot="height"></dd>
+          <dt>2バウンド目まで</dt><dd data-shot="distance"></dd>
+        </dl>
+      </section>
       <p class="message" role="status"></p>
       <ul class="shots"></ul>
       <button type="button" class="quit">やめる</button>
@@ -37,10 +58,13 @@ export class Hud {
     quit.addEventListener('mousedown', (event) => event.preventDefault());
   }
 
-  setVisible(visible: boolean): void {
-    this.root.hidden = !visible;
+  show(mode: 'match' | 'practice' | null): void {
+    this.root.hidden = mode === null;
+    this.find('.score').hidden = mode !== 'match';
+    this.find('.practice').hidden = mode !== 'practice';
     this.shown = '';
     this.say('');
+    for (const value of this.root.querySelectorAll('[data-shot]')) value.textContent = '-';
   }
 
   // 画面上の位置にある球種
@@ -79,28 +103,73 @@ export class Hud {
       row.querySelector('.games')!.textContent = String(state.score.games[side]);
       row.querySelector('.points')!.textContent = pointLabel(state.score, side);
     });
-    this.root.querySelector('.shots')!.replaceChildren(
-      ...(serving ? SERVES : STROKES).map((type, i) => this.shotItem(type, i, skills, type === reserved)),
-    );
+    this.showShots(serving ? SERVES : STROKES, skills, reserved);
     if (state.phase.name === 'serve') {
       const second = state.secondServe ? 'セカンドサーブ' : '';
       this.say(serving ? second || 'サーブを打ってください' : second);
     }
   }
 
-  private shotItem(type: ShotType, slot: number, skills: Skills, active: boolean): HTMLElement {
-    const item = document.createElement('li');
-    const unlocked = isUnlocked(type, skills);
-    item.style.setProperty('--color', SHOT_COLORS[type]);
-    item.classList.toggle('locked', !unlocked);
-    item.classList.toggle('active', active);
-    const key = document.createElement('kbd');
-    key.textContent = unlocked ? SLOT_KEYS[slot]! : '未習得';
-    item.append(SHOT_LABELS[type], key);
-    return item;
+  renderPractice({ stage, match, results, points }: Practice): void {
+    const { skills, reserved } = match.players[0];
+    const key = JSON.stringify([results, reserved]);
+    if (key === this.shown) return;
+    this.shown = key;
+
+    const hits = results.filter((verdict) => verdict === 'success').length;
+    const { goal, tip } = STAGE_TIPS[stage.shot];
+    this.find('.practice h1').textContent = `${SHOT_LABELS[stage.shot]}の練習`;
+    this.find('.practice').style.setProperty('--color', SHOT_COLORS[stage.shot]);
+    this.find('.tip').textContent = `${goal}。${tip}。${GOAL}球でクリア`;
+    const marks = this.find('.marks');
+    marks.setAttribute('aria-label', `${BALLS}球中${results.length}球終了、成功${hits}球`);
+    marks.innerHTML = Array.from({ length: BALLS }, (_, i) => {
+      const verdict = results[i];
+      return `<i class="${verdict === undefined ? '' : verdict === 'success' ? 'hit' : 'miss'}"></i>`;
+    }).join('');
+    const gained = Object.values(points).reduce((sum, value) => sum + value, 0);
+    this.find('.gained').textContent = `+${gained}`;
+    this.showShots(stage.feed ? STROKES : SERVES, skills, reserved, stage.shot);
+  }
+
+  showVerdict({ verdict, shot, points }: Judged): void {
+    const text = verdict === 'otherShot' ? `${SHOT_LABELS[shot]}で返球` : VERDICTS[verdict];
+    this.say(points > 0 ? `${text}　${SHOT_LABELS[shot]} +${points}` : text);
+  }
+
+  // 自分が打った球の速さとバウンド
+  showShot({ type, power, position, velocity, spin }: ShotEvent): void {
+    const flight = simulateFlight({ type, power, position, velocity, spin }, 2);
+    const { bounceHeight, bounceDistance } = summarizeFlight(flight);
+    const crosses = flight.netClearance !== null && flight.netClearance >= 0;
+    this.find('[data-shot=speed]').textContent = `${(length(velocity) * 3.6).toFixed(0)} km/h`;
+    this.find('[data-shot=height]').textContent = crosses ? `${bounceHeight.toFixed(2)} m` : '-';
+    this.find('[data-shot=distance]').textContent = crosses ? `${bounceDistance.toFixed(1)} m` : '-';
+  }
+
+  // goalは練習している球種
+  private showShots(types: ShotType[], skills: Skills, reserved: ShotType | null, goal?: ShotType): void {
+    this.find('.shots').replaceChildren(
+      ...types.map((type, slot) => {
+        const item = document.createElement('li');
+        const unlocked = isUnlocked(type, skills);
+        item.style.setProperty('--color', SHOT_COLORS[type]);
+        item.classList.toggle('locked', !unlocked);
+        item.classList.toggle('active', type === reserved);
+        item.classList.toggle('goal', type === goal);
+        const key = document.createElement('kbd');
+        key.textContent = unlocked ? SLOT_KEYS[slot]! : '未習得';
+        item.append(SHOT_LABELS[type], key);
+        return item;
+      }),
+    );
+  }
+
+  private find(selector: string): HTMLElement {
+    return this.root.querySelector<HTMLElement>(selector)!;
   }
 
   private say(text: string): void {
-    this.root.querySelector('.message')!.textContent = text;
+    this.find('.message').textContent = text;
   }
 }

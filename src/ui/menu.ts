@@ -1,8 +1,12 @@
+import { BALLS, GOAL, STAGES, type Practice } from '../core/practice';
 import { xpToNext, type Progress } from '../core/progress';
-import { MAX_LEVEL, MIN_LEVEL } from '../core/shots';
+import { MAX_LEVEL, MIN_LEVEL, SHOT_TYPES, type ShotType } from '../core/shots';
 import type { Score } from '../core/score';
-import { POINTS_PER_LEVEL } from '../core/skills';
+import { POINTS_PER_LEVEL, isUnlocked, shotStage } from '../core/skills';
 import { TOUCH } from '../input/device';
+import { SHOT_COLORS } from '../render/style';
+import { SHOT_LABELS, STAGE_TIPS } from './labels';
+import { shotStageHtml } from './shotStage';
 import { createSkillPanel } from './skillPanel';
 
 const TITLE = 'テニスゲーム';
@@ -35,12 +39,45 @@ function levelBar({ level, xp }: Progress): string {
     <progress max="${need}" value="${max ? need : xp}"></progress>`;
 }
 
-// 開始画面と結果画面
+type Result = {
+  // 加算前の経験値とスキル
+  before: Progress;
+  progress: Progress;
+  gained: number;
+  saved: boolean;
+};
+
+const growth = ({ before, progress, gained, saved }: Result): string => {
+  const levelsUp = progress.level - before.level;
+  return `
+    ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp * POINTS_PER_LEVEL}得ました</p>` : ''}
+    ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
+    ${levelBar(progress)}
+    ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルとポイントが元に戻ります。</p>'}`;
+};
+
+// 練習でポイントが入った球種と、段階の変化
+const shotGrowth = ({ before, progress }: Result, { points }: Practice): string =>
+  SHOT_TYPES.filter((type) => points[type])
+    .map((type) => {
+      const stage = shotStage(type, progress.skills);
+      const learned = !isUnlocked(type, before.skills) && isUnlocked(type, progress.skills);
+      const up = stage > shotStage(type, before.skills);
+      return `
+        <li class="shot" style="--color: ${SHOT_COLORS[type]}">
+          <span>${SHOT_LABELS[type]} +${points[type]}
+            ${up ? `<small class="up">${stage}段階に上がりました${learned ? '。試合で使えます' : ''}</small>` : ''}</span>
+          <span class="growth">${shotStageHtml(type, progress.skills)}</span></li>`;
+    })
+    .join('');
+
+// 開始画面、練習の一覧、結果画面
 export class Menu {
   constructor(
     private readonly root: HTMLElement,
     private readonly onStart: (opponentLevel: number) => void,
-    private readonly onPractice: () => void,
+    private readonly onPractice: (shot: ShotType) => void,
+    private readonly onStages: () => void,
     private readonly onDress: () => void,
     private readonly onBack: () => void,
     private readonly onSkills: (progress: Progress) => boolean,
@@ -71,30 +108,66 @@ export class Menu {
       </div>
       <div class="more">
         <button type="button" class="dress">キャラクター</button>
-        <button type="button" class="practice">弾道の確認</button>
+        <button type="button" class="stages">練習</button>
       </div>
     `, progress);
     this.root.querySelector('.dress')!.addEventListener('click', this.onDress);
-    this.root.querySelector('.practice')!.addEventListener('click', this.onPractice);
   }
 
-  showResult(result: {
-    won: boolean;
-    score: Score;
-    progress: Progress;
-    gained: number;
-    levelsUp: number;
-    saved: boolean;
-  }): void {
-    const { won, score, progress, gained, levelsUp, saved } = result;
+  showStages(progress: Progress): void {
+    this.open(`
+      <h1>練習</h1>
+      <div class="panels">
+        <section>
+          ${levelBar(progress)}
+        </section>
+        <section>
+          <h2>球種を選ぶ</h2>
+          <ul class="stage-list">${STAGES.map(({ shot }) => `
+            <li><button type="button" data-shot="${shot}" style="--color: ${SHOT_COLORS[shot]}">
+              <span>${SHOT_LABELS[shot]}<small>${STAGE_TIPS[shot].goal}</small></span>
+              <span class="growth">${shotStageHtml(shot, progress.skills)}</span></button></li>`).join('')}
+          </ul>
+          <p>${BALLS}球のうち${GOAL}球が枠に入ればクリアです。打った球種のポイントは、選んだ球種で枠に入ると2、それ以外でもコートに入れば1増えます。ポイントがたまると段階が上がり、試合でもミスが減ります。覚えていない球種は、1段階になると試合で使えます。</p>
+        </section>
+      </div>
+      <div class="more"><button type="button" class="back">最初の画面へ</button></div>
+    `, progress);
+    this.root.querySelector('.back')!.addEventListener('click', this.onBack);
+  }
+
+  showPracticeResult(result: Result, practice: Practice, cleared: boolean): void {
+    const { progress } = result;
+    const { results, stage } = practice;
+    const hits = results.filter((verdict) => verdict === 'success').length;
+    this.open(`
+      <h1>${cleared ? 'クリア' : '残念'}　${hits} / ${BALLS}</h1>
+      <div class="panels">
+        <section>
+          ${growth(result)}
+          <ul class="stage-list">${shotGrowth(result, practice)}</ul>
+        </section>
+        <section>
+          <h2>${SHOT_LABELS[stage.shot]}の練習</h2>
+          <div class="again">
+            <button type="button" data-shot="${stage.shot}">もう一度</button>
+            <button type="button" class="stages">ほかの球種</button>
+          </div>
+        </section>
+        <div class="skill-slot"></div>
+      </div>
+      <div class="more"><button type="button" class="back">最初の画面へ</button></div>
+    `, progress);
+    this.root.querySelector('.back')!.addEventListener('click', this.onBack);
+  }
+
+  showResult(result: Result & { won: boolean; score: Score }): void {
+    const { won, score, progress } = result;
     this.open(`
       <h1>${won ? '勝ち' : '負け'}　${score.games[0]} - ${score.games[1]}</h1>
       <div class="panels">
         <section>
-          ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp * POINTS_PER_LEVEL}得ました</p>` : ''}
-          ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
-          ${levelBar(progress)}
-          ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルが元に戻ります。</p>'}
+          ${growth(result)}
         </section>
         <section>
           <h2>次の試合</h2>
@@ -118,10 +191,15 @@ export class Menu {
 
   private open(html: string, progress: Progress): void {
     this.root.innerHTML = `<div class="card">${html}</div>`;
-    this.root.querySelector('.skill-slot')!.replaceWith(createSkillPanel(progress, this.onSkills));
+    this.root.querySelector('.skill-slot')?.replaceWith(createSkillPanel(progress, this.onSkills));
     this.root.hidden = false;
+    this.root.scrollTop = 0;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-level]')) {
       button.addEventListener('click', () => this.onStart(Number(button.dataset.level)));
     }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-shot]')) {
+      button.addEventListener('click', () => this.onPractice(button.dataset.shot as ShotType));
+    }
+    this.root.querySelector('.stages')?.addEventListener('click', this.onStages);
   }
 }
