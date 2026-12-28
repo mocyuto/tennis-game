@@ -1,5 +1,6 @@
 import { SHOTS, SHOT_TYPES, type ShotType } from '../core/shots';
 import { MAX_STAGE } from '../core/skills';
+import { TOUCH } from '../input/device';
 import { SHOT_COLORS } from '../render/style';
 import { SHOT_LABELS } from './labels';
 
@@ -41,7 +42,7 @@ export class PracticePanel {
         <dt>跳ねる高さ</dt><dd data-result="height">-</dd>
         <dt>2バウンド目まで</dt><dd data-result="distance">-</dd>
       </dl>
-      <p>コートをクリックした場所へ打つ。<kbd>1</kbd>〜<kbd>${SHOT_TYPES.length}</kbd>で球種を変更。フラットの打点は高さ1.5 m、ほかのストロークは0.9 m。</p>
+      <p>${TOUCH ? 'コートをタップした場所へ打つ。' : `コートをクリックした場所へ打つ。<kbd>1</kbd>〜<kbd>${SHOT_TYPES.length}</kbd>で球種を変更。`}フラットの打点は高さ1.5 m、ほかのストロークは0.9 m。</p>
       <button type="button" class="close">最初の画面へ</button>
     `;
 

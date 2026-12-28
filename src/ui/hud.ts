@@ -2,8 +2,12 @@ import type { MatchEvent, MatchState } from '../core/match';
 import { pointLabel, type Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { isUnlocked, type Skills } from '../core/skills';
+import type { Slot } from '../input/controls';
 import { SHOT_COLORS } from '../render/style';
 import { SERVES, SHOT_LABELS, SLOT_KEYS, STROKES } from './labels';
+
+// 球種の表示の間を押しても反応する、周囲の余白 (px)
+const TOUCH_MARGIN = 5;
 
 const NAMES = ['あなた', 'CPU'] as const;
 const REASONS = { out: 'アウト', net: 'ネット', doubleFault: 'ダブルフォルト', notReturned: '' };
@@ -37,6 +41,17 @@ export class Hud {
     this.root.hidden = !visible;
     this.shown = '';
     this.say('');
+  }
+
+  // 画面上の位置にある球種
+  slotAt(x: number, y: number): Slot | null {
+    const index = [...this.root.querySelectorAll('.shots li')].findIndex((item) => {
+      const { left, right, top, bottom } = item.getBoundingClientRect();
+      return (
+        x > left - TOUCH_MARGIN && x < right + TOUCH_MARGIN && y > top - TOUCH_MARGIN && y < bottom + TOUCH_MARGIN
+      );
+    });
+    return index < 0 ? null : (index as Slot);
   }
 
   handle(event: MatchEvent): void {

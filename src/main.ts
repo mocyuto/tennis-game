@@ -1,7 +1,7 @@
 import { matchCues } from './audio/cues';
 import { Sound } from './audio/sound';
 import { createSoundPanel } from './audio/soundPanel';
-import { clampAim, depthOf, type AimPoint } from './core/aim';
+import { clampAim, courseOf, depthOf, type AimPoint } from './core/aim';
 import { STEPS_PER_SECOND } from './core/ball';
 import { HALF_LENGTH } from './core/court';
 import { SERVE_HEIGHT, accepts, createMatch, step, type MatchState, type PlayerInput } from './core/match';
@@ -11,6 +11,8 @@ import { randomSkills } from './core/skills';
 import { createCpu, type Controller } from './cpu/cpu';
 import { Dressing } from './dressing';
 import { Controls } from './input/controls';
+import { TOUCH, isUpright } from './input/device';
+import { TouchPad } from './input/touchPad';
 import { MenuHero } from './menuHero';
 import { Practice } from './practice';
 import { rivalLook } from './render/look';
@@ -34,6 +36,7 @@ const controls = new Controls(canvas);
 const sound = new Sound();
 const matchView = new MatchView(scene);
 const hud = new Hud(element('hud'), showMenu);
+const pad = TOUCH ? new TouchPad(element('pad'), controls, (x, y) => hud.slotAt(x, y)) : null;
 const menu = new Menu(
   element('menu'),
   startMatch,
@@ -65,10 +68,12 @@ function show(next: typeof mode): void {
   menu.hide();
   hero.hide();
   hud.setVisible(mode === 'match');
+  pad?.setVisible(mode === 'match');
   practice.setActive(mode === 'practice');
   dressing.setActive(mode === 'dressing');
   matchView.setVisible(mode === 'match');
   scene.setAim(null);
+  scene.setPanel(mode === 'practice' || mode === 'dressing');
   scene.camera.position.set(0, 8, 21.5);
   scene.camera.lookAt(0, 0, -1.5);
 }
@@ -104,7 +109,7 @@ function finishMatch({ score }: MatchState, won: boolean): void {
 
 const isServing = (state: MatchState) => state.phase.name === 'serve' && state.server === 0;
 
-// マウスの左右でコース、長押しで深さ
+// マウスか指の左右でコース、長押しで深さ
 const aimFor = (type: ShotType): AimPoint => ({ x: aimX, z: -depthOf(type, controls.hold) });
 
 function readInput(state: MatchState): PlayerInput {
@@ -122,17 +127,20 @@ function nextShot(state: MatchState): ShotType {
 }
 
 function updateAim(state: MatchState): void {
-  const x = controls.pointer && scene.pickX(controls.pointer.x, AIM_LINE_Z);
-  // 画面の幅や高さが0のときはNaN
-  if (x !== null && Number.isFinite(x)) aimX = x;
   const { position, reserved } = state.players[0];
   const type = nextShot(state);
   const from = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH };
+  const x = TOUCH
+    ? courseOf(type, from, controls.shift)
+    : controls.pointer && scene.pickX(controls.pointer.x, AIM_LINE_Z);
+  // 画面の幅や高さが0のときはNaN
+  if (x !== null && Number.isFinite(x)) aimX = x;
   scene.setAim(clampAim(type, from, aimFor(type)), reserved ? SHOT_COLORS[reserved] : '#ffffff');
 }
 
 function updateMatch(seconds: number): void {
-  if (!match) return;
+  // 試合は横向きのみ
+  if (!match || isUpright()) return;
   updateAim(match.state);
   match.behind += seconds * STEPS_PER_SECOND;
   for (; match.behind >= 1; match.behind--) {
