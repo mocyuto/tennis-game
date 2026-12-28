@@ -116,7 +116,8 @@ describe('通信に遅れがある試合', () => {
       expect(shown + heard).toBe(host.state.shots);
       expect(shown).toBeGreaterThan(host.state.shots / 3);
     }
-  });
+    // GitHub Actionsでは、1試合の計算に5秒以上かかる場合あり
+  }, 30_000);
 
   it('操作が届かない選手を止め、30秒で打ち切る', () => {
     const host = new HostedMatch(LEVEL, seededRng(1));
