@@ -38,7 +38,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     launch: { speedKmh: [72, 120] },
     topRpm: 2800,
     sideRpm: 0,
-    bounce: { vertical: 0.82, forward: 0.8, sideways: 0 },
+    bounce: { vertical: 0.75, forward: 0.8, sideways: 0 },
     error: { turnDeg: 1.1, angleDeg: 0.85, speed: 0.02 },
     moving: { error: 1.6, slowdown: 0.2 },
     basic: true,

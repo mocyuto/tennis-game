@@ -33,7 +33,7 @@ describe('音の強さと位置', () => {
 
 describe('試合の音', () => {
   it('1試合を通して、起きたことと音の数が一致する', () => {
-    const rng = seededRng(3);
+    const rng = seededRng(4);
     const cpus = [createCpu(0, 10, rng), createCpu(1, 10, rng)] as const;
     let state: MatchState = createMatch([10, 10]);
     const expected = { hit: 0, net: 0, applause: 0 };
