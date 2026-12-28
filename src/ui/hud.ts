@@ -1,7 +1,7 @@
 import { simulateFlight, summarizeFlight } from '../core/ball';
 import type { MatchEvent, MatchState, ShotEvent } from '../core/match';
 import { BALLS, GOAL, type Judged, type Practice, type Verdict } from '../core/practice';
-import { pointLabel, type Side } from '../core/score';
+import { TIEBREAK_POINTS, pointLabel, type Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { isUnlocked, type Skills } from '../core/skills';
 import { length } from '../core/vec';
@@ -31,7 +31,7 @@ export class Hud {
     onQuit: () => void,
   ) {
     root.innerHTML = `
-      <table class="score"><tbody>
+      <table class="score"><caption>タイブレーク（${TIEBREAK_POINTS}ポイント先取）</caption><tbody>
         ${this.names
           .map(
             () => `<tr><td class="server"></td><th scope="row"><span class="name"></span><small></small></th>
@@ -100,11 +100,15 @@ export class Hud {
     if (key === this.shown) return;
     this.shown = key;
 
+    const { tiebreak } = state.score;
+    this.find('.score caption').hidden = !tiebreak;
     this.root.querySelectorAll('.score tr').forEach((row, i) => {
       const side = i as Side;
       row.querySelector('.server')!.textContent = state.server === side ? '●' : '';
       row.querySelector('small')!.textContent = `Lv${state.players[side].level}`;
-      row.querySelector('.games')!.textContent = String(state.score.games[side]);
+      const games = row.querySelector<HTMLElement>('.games')!;
+      games.hidden = tiebreak;
+      games.textContent = String(state.score.games[side]);
       row.querySelector('.points')!.textContent = pointLabel(state.score, side);
     });
     this.showShots(serving ? SERVES : STROKES, skills, reserved);

@@ -21,7 +21,7 @@ import { seededRng, type Rng } from './rng';
 import { NEW_SKILLS, type Skills } from './skills';
 import { plan } from './swing';
 import { length, type Vec3 } from './vec';
-import { NEW_SCORE, pointLabel, winPoint, type Score, type Side } from './score';
+import { NEW_SCORE, isMatchWon, pointLabel, winPoint, type Score, type Side } from './score';
 
 // ばらつきなし / 上振れで必ずアウト
 const PERFECT: Rng = () => 0;
@@ -56,9 +56,20 @@ describe('得点', () => {
     expect([pointLabel(deuce, 0), pointLabel(deuce, 1)]).toEqual(['40', '40']);
     const advantage = winPoint(deuce, 1).score;
     expect([pointLabel(advantage, 0), pointLabel(advantage, 1)]).toEqual(['40', 'Ad']);
-    expect(winPoint(advantage, 1)).toEqual({ score: { points: [0, 0], games: [0, 1] }, gameWon: true });
+    expect(winPoint(advantage, 1)).toEqual({ score: { ...NEW_SCORE, games: [0, 1] }, gameWon: true });
     const again = winPoint(advantage, 0).score;
     expect([pointLabel(again, 0), pointLabel(again, 1)]).toEqual(['40', '40']);
+  });
+
+  it('タイブレークは7ポイント先取で、2点差がつくまで続く', () => {
+    const at = (points: [number, number]): Score => ({ ...NEW_SCORE, tiebreak: true, points });
+    expect([pointLabel(at([4, 6]), 0), pointLabel(at([4, 6]), 1)]).toEqual(['4', '6']);
+    expect(winPoint(at([3, 0]), 0)).toEqual({ score: at([4, 0]), gameWon: false });
+    expect(winPoint(at([6, 5]), 0)).toEqual({ score: at([7, 5]), gameWon: true });
+    expect(winPoint(at([6, 6]), 0).gameWon).toBe(false);
+    expect(isMatchWon(at([7, 6]), 0)).toBe(false);
+    expect(winPoint(at([7, 8]), 1).gameWon).toBe(true);
+    expect([isMatchWon(at([7, 9]), 0), isMatchWon(at([7, 9]), 1)]).toEqual([false, true]);
   });
 });
 
@@ -103,6 +114,25 @@ describe('サーブ', () => {
     expect(accepts(windup, 0, 'flatServe')).toBe(false);
     const { state } = run(windup, () => [IDLE, IDLE], PERFECT, paused);
     expect(accepts(state, 0, 'topspin')).toBe(false);
+  });
+
+  it('タイブレークのサーブは、最初の1ポイントの後、2ポイントごとに交代する', () => {
+    const serve = (z: number): PlayerInput => ({ ...SERVE, aim: { x: 0, z } });
+    let state = createMatch([5, 5], 0, [NEW_SKILLS, NEW_SKILLS], true);
+    const servers: Side[] = [];
+    // サーバーから見て右なら1、左なら-1
+    const sides: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const { server, players } = state;
+      servers.push(server);
+      sides.push(Math.sign(players[server].position.x) * (server === 0 ? 1 : -1));
+      state = run(state, () => [serve(-5), serve(5)], PERFECT, paused).state;
+      state = run(state, () => [IDLE, IDLE], PERFECT, (s) => !paused(s)).state;
+    }
+    expect(servers).toEqual([0, 1, 1, 0, 0, 1, 1, 0]);
+    expect(sides).toEqual([1, -1, 1, -1, 1, -1, 1, -1]);
+    // どちらもサーブを返さないため、サーブした側のポイント
+    expect(state.score).toEqual({ tiebreak: true, points: [4, 4], games: [0, 0] });
   });
 
   it('奥側のサーブも対角のボックスに入る', () => {
@@ -374,11 +404,11 @@ describe('途中の球', () => {
 });
 
 describe('CPU同士の試合', () => {
-  const play = (levels: [number, number], seed: number) => {
+  const play = (levels: [number, number], seed: number, tiebreak = false) => {
     const rng = seededRng(seed);
     const cpus = [createCpu(0, levels[0], rng), createCpu(1, levels[1], rng)] as const;
     return run(
-      createMatch(levels),
+      createMatch(levels, 0, undefined, tiebreak),
       (s) => [cpus[0](s), cpus[1](s)],
       rng,
       (s) => s.phase.name === 'over',
@@ -389,6 +419,15 @@ describe('CPU同士の試合', () => {
     const { score, phase } = play([level, level], 3);
     expect(Math.max(...score.games)).toBe(3);
     expect(phase).toMatchObject({ winner: score.games[0] === 3 ? 0 : 1 });
+  });
+
+  it('タイブレークだけの試合も最後まで進む', () => {
+    const { score, phase } = play([5, 5], 3, true);
+    const [winner, loser] = [Math.max(...score.points), Math.min(...score.points)];
+    expect(winner).toBeGreaterThanOrEqual(7);
+    expect(winner - loser).toBeGreaterThanOrEqual(2);
+    expect(score.games).toEqual([0, 0]);
+    expect(phase).toMatchObject({ winner: score.points[0] === winner ? 0 : 1 });
   });
 
   it('落下予測点は実際の着地点と一致し、ネットにかかる球では出ない', () => {
