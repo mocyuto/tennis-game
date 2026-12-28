@@ -23,8 +23,9 @@ export const LOOK_PARTS = {
   hairColor: {
     label: '髪の色',
     choices: choices({
+      navy: { label: '紺', color: '#303d78' },
       black: { label: '黒', color: '#2b2730' },
-      brown: { label: '茶', color: '#6f4428' },
+      brown: { label: '茶', color: '#8f4e3a' },
       blond: { label: '金', color: '#e6b754' },
       red: { label: '赤', color: '#b8432f' },
       silver: { label: '銀', color: '#b9c2cf' },
@@ -71,7 +72,7 @@ export const LOOK_PART_NAMES = Object.keys(LOOK_PARTS) as LookPart[];
 export const DEFAULT_LOOK: Look = {
   model: 'boy',
   hairStyle: 'short',
-  hairColor: 'black',
+  hairColor: 'navy',
   skin: 'light',
   wear: 'white',
   headwear: 'none',
