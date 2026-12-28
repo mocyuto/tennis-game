@@ -305,7 +305,7 @@ type ShotEvent = {
 function step(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: Rng): MatchState;
 ```
 
-`main` に入った内容は、GitHub Actionsでテストとビルドをしてから https://mocyuto.github.io/tennis-game/ に公開する。
+PRでは、GitHub Actionsでテストとビルドをする。`main` に入った内容は、同じテストとビルドをしてから https://mocyuto.github.io/tennis-game/ に公開する。
 
 キャラクターのモデルは、VRoid Studioの公式サンプル（CC0、[入手元](https://opengameart.org/content/vroid-studio-cc0-models)）をもとに `tools/build_models.py` で作る。男女それぞれ1ファイル（約2.7 MB）に2つの髪型を含み、色はブラウザで塗る。読み込みと、髪やスカートの揺れには `@pixiv/three-vrm` を使う。
 
