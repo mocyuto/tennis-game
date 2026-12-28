@@ -12,7 +12,6 @@ import { SERVES, SHOT_LABELS, SLOT_KEYS, STAGE_TIPS, STROKES } from './labels';
 // 球種の表示の間を押しても反応する、周囲の余白 (px)
 const TOUCH_MARGIN = 5;
 
-const NAMES = ['あなた', 'CPU'] as const;
 const REASONS = { out: 'アウト', net: 'ネット', doubleFault: 'ダブルフォルト', notReturned: '' };
 const VERDICTS: Record<Exclude<Verdict, 'otherShot'>, string> = {
   success: '成功',
@@ -25,6 +24,7 @@ const VERDICTS: Record<Exclude<Verdict, 'otherShot'>, string> = {
 // 試合中の得点と判定、練習中の成績、使える球種の表示
 export class Hud {
   private shown = '';
+  private names = ['あなた', 'CPU'];
 
   constructor(
     private readonly root: HTMLElement,
@@ -32,10 +32,12 @@ export class Hud {
   ) {
     root.innerHTML = `
       <table class="score"><tbody>
-        ${NAMES.map(
-          (name) => `<tr><td class="server"></td><th scope="row">${name}<small></small></th>
-            <td class="games"></td><td class="points"></td></tr>`,
-        ).join('')}
+        ${this.names
+          .map(
+            () => `<tr><td class="server"></td><th scope="row"><span class="name"></span><small></small></th>
+              <td class="games"></td><td class="points"></td></tr>`,
+          )
+          .join('')}
       </tbody></table>
       <section class="practice">
         <h1></h1>
@@ -58,7 +60,9 @@ export class Hud {
     quit.addEventListener('mousedown', (event) => event.preventDefault());
   }
 
-  show(mode: 'match' | 'practice' | null): void {
+  show(mode: 'match' | 'practice' | null, rival = 'CPU'): void {
+    this.names = ['あなた', rival];
+    this.root.querySelectorAll('.name').forEach((name, side) => (name.textContent = this.names[side]!));
     this.root.hidden = mode === null;
     this.find('.score').hidden = mode !== 'match';
     this.find('.practice').hidden = mode !== 'practice';
@@ -83,7 +87,7 @@ export class Hud {
     if (event.kind === 'fault') this.say(`${REASONS[event.reason]}（フォルト）`);
     if (event.kind === 'point') {
       const reason = REASONS[event.reason];
-      const result = `${NAMES[event.winner]}の${event.gameWon ? 'ゲーム' : 'ポイント'}`;
+      const result = `${this.names[event.winner]}の${event.gameWon ? 'ゲーム' : 'ポイント'}`;
       this.say(reason ? `${reason}　${result}` : result);
     }
   }
@@ -106,7 +110,8 @@ export class Hud {
     this.showShots(serving ? SERVES : STROKES, skills, reserved);
     if (state.phase.name === 'serve') {
       const second = state.secondServe ? 'セカンドサーブ' : '';
-      this.say(serving ? second || 'サーブを打ってください' : second);
+      const waiting = this.names[1] === 'CPU' ? '' : `${this.names[1]}のサーブを待っています`;
+      this.say(second || (serving ? 'サーブを打ってください' : waiting));
     }
   }
 

@@ -612,7 +612,8 @@ kbd {
   color: #4a2300;
 }
 
-#menu .enter input {
+#menu .enter input,
+#menu .enter select {
   flex: 1.4;
   min-width: 0;
   padding: 10px 14px;
@@ -622,6 +623,9 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 20px;
+}
+
+#menu .enter input {
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -784,6 +788,19 @@ kbd {
 #menu .more button {
   padding: 12px 20px;
   font-size: 16px;
+}
+
+#menu .friend:enabled {
+  --face: #ffb52e;
+  --edge: #d9801a;
+  color: #4a2300;
+}
+
+#menu .games {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 900;
+  text-align: center;
 }
 
 #menu .stages {

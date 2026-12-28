@@ -100,6 +100,16 @@ export function randomSkills(level: number, rng: Rng): Skills {
   return skills;
 }
 
+// 球種を先に覚え、残りを能力へ均等に振り分け。友だちとの対戦で、2人とも同じものを使用
+export function evenSkills(level: number): Skills {
+  let skills = NEW_SKILLS;
+  for (const shot of LEARNABLE_SHOTS) skills = raiseSkill(level, skills, shot);
+  while (pointsLeft(level, skills) > 0) {
+    for (const ability of ABILITIES) skills = raiseSkill(level, skills, ability);
+  }
+  return skills;
+}
+
 // 壊れた値を除いた、球種ごとのポイント
 function parseShotPoints(value: unknown): ShotPoints {
   const saved = Object(value) as Record<string, unknown>;

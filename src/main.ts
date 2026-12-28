@@ -21,7 +21,10 @@ import { Controls } from './input/controls';
 import { TOUCH, isUpright } from './input/device';
 import { TouchPad } from './input/touchPad';
 import { MenuHero } from './menuHero';
-import { rivalLook } from './render/look';
+import { OnlineMatch } from './net/onlineMatch';
+import { fromSnapshot, type ServerMessage } from './net/protocol';
+import { ONLINE, enterRoom, type Entry, type Room } from './net/room';
+import { rivalLook, type Look } from './render/look';
 import { MatchView } from './render/matchView';
 import { prefetchModels } from './render/model';
 import { CourtScene } from './render/scene';
@@ -29,6 +32,7 @@ import { SHOT_COLORS } from './render/style';
 import { loadProgress, saveProgress } from './save/storage';
 import { Hud } from './ui/hud';
 import { SERVES, STROKES } from './ui/labels';
+import { Lobby } from './ui/lobby';
 import { Menu } from './ui/menu';
 
 // マウスの左右をコースに変える基準の奥行き
@@ -41,7 +45,7 @@ const scene = new CourtScene(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const matchView = new MatchView(scene);
-const hud = new Hud(element('hud'), () => (practice ? showStages() : showMenu()));
+const hud = new Hud(element('hud'), () => (practice ? showStages() : online ? showLobby() : showMenu()));
 const pad = TOUCH ? new TouchPad(element('pad'), controls, (x, y) => hud.slotAt(x, y)) : null;
 const menu = new Menu(
   element('menu'),
@@ -54,7 +58,15 @@ const menu = new Menu(
     progress = next;
     return saveProgress(progress);
   },
+  ONLINE ? () => showLobby() : null,
 );
+const lobby = new Lobby(element('menu'), {
+  onCreate: (level) => enter({ level }),
+  onJoin: (code) => enter({ code }),
+  onLeave: () => showLobby(),
+  onAgain: () => showLobby(),
+  onBack: showMenu,
+});
 const dressing = new Dressing(element('dressing'), scene, () => {
   showMenu();
   document.querySelector<HTMLElement>('#menu .dress')!.focus();
@@ -73,6 +85,8 @@ type Game = {
 };
 let game: Game | null = null;
 let practice: Practice | null = null;
+let online: OnlineMatch | null = null;
+let room: Room | null = null;
 let aimX = 0;
 
 function show(next: typeof mode): void {
@@ -82,8 +96,9 @@ function show(next: typeof mode): void {
   controls.takeSlot();
   controls.resetHold();
   menu.hide();
+  lobby.hide();
   hero.hide();
-  hud.show(mode === 'match' || mode === 'practice' ? mode : null);
+  hud.show(mode === 'match' || mode === 'practice' ? mode : null, online ? '相手' : 'CPU');
   pad?.setVisible(playing);
   dressing.setActive(mode === 'dressing');
   matchView.setVisible(playing);
@@ -97,6 +112,9 @@ function show(next: typeof mode): void {
 function openMenu(): void {
   game = null;
   practice = null;
+  online = null;
+  room?.close();
+  room = null;
   show('menu');
 }
 
@@ -112,9 +130,20 @@ function showStages(): void {
   hero.show(dressing.look, 'still');
 }
 
-function start(name: 'match' | 'practice', state: MatchState, rules: Pick<Game, 'next' | 'finished'>): void {
+function showLobby(error = '', code = ''): void {
+  openMenu();
+  lobby.showEntry(progress.level, error, code);
+  hero.show(dressing.look, 'cheer');
+}
+
+function start(
+  name: 'match' | 'practice',
+  state: MatchState,
+  rules: Pick<Game, 'next' | 'finished'>,
+  rival: Look = rivalLook(dressing.look, Math.random),
+): void {
   game = { state, previous: state, behind: 0, ...rules };
-  matchView.setLooks([dressing.look, rivalLook(dressing.look, Math.random)]);
+  matchView.setLooks([dressing.look, rival]);
   show(name);
 }
 
@@ -158,6 +187,72 @@ function startPractice(shot: ShotType): void {
       return true;
     },
   });
+}
+
+function enter(entry: Entry): void {
+  const entered = enterRoom(
+    entry,
+    dressing.look,
+    (message) => {
+      if (room !== entered) return;
+      if (message.kind === 'room') {
+        lobby.showWaiting(message.code);
+        hero.show(dressing.look, 'swing');
+      }
+      if (message.kind === 'start') startOnline(message, entered);
+      if (message.kind === 'state') receive(message);
+    },
+    (reason) => {
+      if (room === entered) showLobby(reason, 'code' in entry && !online ? entry.code : '');
+    },
+  );
+  room = entered;
+}
+
+// tick単位の端末の時計
+const clock = () => (performance.now() / 1000) * STEPS_PER_SECOND;
+
+function startOnline({ level, look, state }: ServerMessage & { kind: 'start' }, { send }: Room): void {
+  const match = new OnlineMatch(fromSnapshot(state, level), send);
+  online = match;
+  start(
+    'match',
+    match.state,
+    { next: (_, input) => match.next(input, clock()), finished: () => false },
+    look,
+  );
+  // 待っている人への合図
+  sound.play({ kind: 'applause', game: false });
+  if (document.hidden) {
+    const { title } = document;
+    document.title = '相手が来ました！';
+    document.addEventListener('visibilitychange', () => (document.title = title), { once: true });
+  }
+}
+
+// サーバーで決まった結果の反映
+function receive({ state, gap }: ServerMessage & { kind: 'state' }): void {
+  if (!online || !game) return;
+  const official = fromSnapshot(state, game.state.players[0].level);
+  const { retraced, undone, events } = online.receive(official, gap, clock());
+  game.state = online.state;
+  game.previous = online.previous;
+  if (undone) matchView.clearTrail();
+  retraced.forEach((past) => matchView.record(past));
+  for (const event of official.events) {
+    hud.handle(event);
+    if (event.kind === 'point') matchView.celebrate(event.winner);
+    if (event.kind === 'point' || event.kind === 'fault') controls.resetHold();
+  }
+  matchCues(official, { ...official, events }).forEach((cue) => sound.play(cue));
+  if (official.phase.name === 'over') finishOnline(official, official.phase.winner === 0);
+}
+
+function finishOnline({ score }: MatchState, won: boolean): void {
+  openMenu();
+  sound.play({ kind: 'result', won });
+  lobby.showResult(won, score);
+  hero.show(dressing.look, won ? 'cheer' : 'still');
 }
 
 function finishMatch({ score }: MatchState, won: boolean): void {
@@ -217,10 +312,10 @@ function updateAim(state: MatchState): void {
 }
 
 function updateGame(seconds: number): void {
-  // 試合と練習は横向きのみ
-  if (!game || isUpright()) return;
+  // 試合と練習は横向きのみ。友だちとの対戦は、相手がいるため止めない
+  if (!game || (isUpright() && !online)) return;
   updateAim(game.state);
-  game.behind += seconds * STEPS_PER_SECOND;
+  game.behind += seconds * STEPS_PER_SECOND * (online?.rate ?? 1);
   for (; game.behind >= 1; game.behind--) {
     const previous = game.state;
     const state = game.next(previous, readInput(previous));
@@ -240,7 +335,8 @@ function updateGame(seconds: number): void {
     hud.renderPractice(practice);
     scene.setTarget(practice.target, SHOT_COLORS[practice.stage.shot]);
   } else {
-    hud.render(game.state);
+    // 得点は、決まるまで先に見せない
+    hud.render(online ? { ...online.official, players: online.state.players } : game.state);
   }
 }
 

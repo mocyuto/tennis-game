@@ -1,10 +1,15 @@
 import { env, exports } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { CLOSE, MAX_MESSAGES } from '../src/net/protocol';
+import type { MatchState } from '../src/core/match';
+import type { HostedMatch } from '../src/net/hostedMatch';
+import { CLOSE, MAX_MESSAGES, fromSnapshot, parseServerMessage, type ServerMessage } from '../src/net/protocol';
+import { DEFAULT_LOOK } from '../src/render/look';
 
 const INPUT = { move: { x: 1, z: 0 }, aim: { x: 2, z: -9 }, shot: 'slice' };
-const input = (value: unknown = INPUT) => JSON.stringify({ kind: 'input', input: value });
+const input = (value: unknown = INPUT, tick = 0) => JSON.stringify({ kind: 'input', tick, at: 0, input: value });
+
+const LEVEL = 4;
 
 let clients = 0;
 
@@ -22,41 +27,83 @@ function request(path: string, headers: Record<string, string> = {}): Promise<Re
 
 async function connect(path: string, headers?: Record<string, string>) {
   const socket = (await request(path, headers)).webSocket!;
-  const received: unknown[] = [];
+  const received: ServerMessage[] = [];
   const closed = new Promise<number>((resolve) => {
     socket.addEventListener('close', ({ code }) => resolve(code));
   });
   socket.addEventListener('message', ({ data }) => {
-    received.push(JSON.parse(data as string));
+    received.push(parseServerMessage(data)!);
   });
   socket.accept();
-  const next = () => expect.poll(() => received.length).toBeGreaterThan(0).then(() => received.shift());
-  return { socket, received, closed, next };
+  const next = async () => {
+    await expect.poll(() => received.length).toBeGreaterThan(0);
+    return received.shift()!;
+  };
+  // 条件に合う試合の状態が届くまでの待機
+  const seen = async (test: (state: MatchState) => boolean) => {
+    const states = () => received.flatMap((message) => (message.kind === 'state' ? [fromSnapshot(message.state, LEVEL)] : []));
+    await expect.poll(() => states().some(test), { timeout: 3000 }).toBe(true);
+    return states().find(test)!;
+  };
+  return { socket, received, closed, next, seen };
 }
 
 async function createRoom() {
-  const host = await connect('/rooms');
+  const host = await connect(`/rooms?level=${LEVEL}&model=girl&wear=red`);
   const { code } = (await host.next()) as { code: string };
   return { host, code };
 }
 
 async function startRoom() {
   const { host, code } = await createRoom();
-  const guest = await connect(`/rooms/${code}`);
-  expect(await host.next()).toEqual({ kind: 'ready' });
-  expect(await guest.next()).toEqual({ kind: 'ready' });
-  return { host, guest, code };
+  const guest = await connect(`/rooms/${code}?level=1&wear=blue&hairColor=<b>`);
+  const starts = [await host.next(), await guest.next()] as Extract<ServerMessage, { kind: 'start' }>[];
+  return { host, guest, code, starts };
 }
 
 describe('部屋', () => {
-  it('合言葉で参加し、2人の操作が両方に届く', async () => {
-    const { host, guest, code } = await startRoom();
+  it('合言葉で参加すると、部屋を作った人のレベルとサーブで試合が始まる', async () => {
+    const { code, starts } = await startRoom();
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
-    host.socket.send(input());
-    expect(await host.next()).toEqual({ kind: 'input', side: 0, input: INPUT });
-    expect(await guest.next()).toEqual({ kind: 'input', side: 0, input: INPUT });
-    guest.socket.send(input());
-    expect(await host.next()).toEqual({ kind: 'input', side: 1, input: INPUT });
+    expect(starts.map(({ kind, level, state }) => [kind, level, state.server])).toEqual([
+      ['start', LEVEL, 0],
+      ['start', LEVEL, 1],
+    ]);
+    // 相手の見た目。選べない値は初期値
+    expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, wear: 'blue' });
+    expect(starts[1]!.look).toEqual({ ...DEFAULT_LOOK, model: 'girl', wear: 'red' });
+  });
+
+  it('2人の操作を1つの試合に反映し、それぞれから見た状態を送る', async () => {
+    const { host, guest } = await startRoom();
+    host.socket.send(input({ ...INPUT, shot: 'flatServe' }));
+    guest.socket.send(input({ ...INPUT, shot: null }));
+    const served = await guest.seen(({ events }) => events.some(({ kind }) => kind === 'hit'));
+    // 参加した人から見ると、奥の相手が打ち、自分は手前で右に動く
+    expect(served.events).toMatchObject([{ kind: 'hit', hit: { player: 1, type: 'flatServe' } }]);
+    expect(served.ball!.position.z).toBeLessThan(0);
+    expect(served.players[0].position.z).toBeGreaterThan(0);
+    expect(served.players[0].velocity.x).toBeGreaterThan(0);
+    const same = await host.seen(({ tick }) => tick === served.tick);
+    expect(same.events).toMatchObject([{ kind: 'hit', hit: { player: 0 } }]);
+    expect(same.players[1].position.x).toBeCloseTo(-served.players[0].position.x);
+  });
+
+  it('決着がついたら切断する', async () => {
+    const { host, guest, code } = await startRoom();
+    await runInDurableObject(env.ROOMS.getByName(code), (room) => {
+      const { match } = room as unknown as { match: HostedMatch };
+      match.state = { ...match.state, phase: { name: 'over', winner: 1 } };
+    });
+    expect(await host.closed).toBe(CLOSE.over);
+    expect(await guest.closed).toBe(CLOSE.over);
+  });
+
+  it('30分で試合を終える', async () => {
+    const { host, guest, code } = await startRoom();
+    expect(await runDurableObjectAlarm(env.ROOMS.getByName(code))).toBe(true);
+    expect(await host.closed).toBe(CLOSE.timeUp);
+    expect(await guest.closed).toBe(CLOSE.timeUp);
   });
 
   it('3人目を断る', async () => {
@@ -73,11 +120,6 @@ describe('部屋', () => {
     expect(await runDurableObjectAlarm(env.ROOMS.getByName(code))).toBe(true);
     expect(await host.closed).toBe(CLOSE.expired);
     expect(await (await connect(`/rooms/${code}`)).closed).toBe(CLOSE.notFound);
-  });
-
-  it('参加後は時間切れにならない', async () => {
-    const { code } = await startRoom();
-    expect(await runDurableObjectAlarm(env.ROOMS.getByName(code))).toBe(false);
   });
 
   it('1人が抜けたら、もう1人も切断して部屋を閉じる', async () => {
@@ -102,7 +144,6 @@ describe('部屋', () => {
     guest.socket.send(input({ ...INPUT, shot: 'constructor' }));
     expect(await guest.closed).toBe(CLOSE.invalid);
     expect(await host.closed).toBe(CLOSE.left);
-    expect(host.received).toEqual([]);
   });
 
   it('大量に送る人を切断する', async () => {
@@ -113,6 +154,10 @@ describe('部屋', () => {
 });
 
 describe('入口', () => {
+  it.each(['', '?level=0', '?level=11', '?level=1.5', '?level=x'])('レベルの指定 %s を断る', async (query) => {
+    expect(await (await connect(`/rooms${query}`)).closed).toBe(CLOSE.invalid);
+  });
+
   it('ほかのサイトと、WebSocket以外を断る', async () => {
     expect((await request('/rooms', { origin: 'https://example.com' })).status).toBe(403);
     expect((await request('/rooms', { upgrade: '' })).status).toBe(426);

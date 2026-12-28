@@ -85,6 +85,8 @@ export class Menu {
     private readonly onDress: () => void,
     private readonly onBack: () => void,
     private readonly onSkills: (progress: Progress) => boolean,
+    // 対戦できない環境ではnull
+    private readonly onFriend: (() => void) | null,
   ) {}
 
   hide(): void {
@@ -113,9 +115,11 @@ export class Menu {
       <div class="more">
         <button type="button" class="dress">キャラクター</button>
         <button type="button" class="stages">練習</button>
+        ${this.onFriend ? '<button type="button" class="friend">友だちと対戦</button>' : ''}
       </div>
     `, progress);
     this.root.querySelector('.dress')!.addEventListener('click', this.onDress);
+    if (this.onFriend) this.root.querySelector('.friend')!.addEventListener('click', this.onFriend);
   }
 
   showStages(progress: Progress): void {

@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import type { MatchState, PlayerInput } from '../core/match';
+import { seededRng } from '../core/rng';
+import type { Side } from '../core/score';
+import { groundDistance } from '../core/vec';
+import { createCpu } from '../cpu/cpu';
+import { HostedMatch, createFriendMatch, type TimedInput } from './hostedMatch';
+import { OnlineMatch, type Update } from './onlineMatch';
+
+const LEVEL = 6;
+const FRAME = 2;
+const BATCH = 4;
+
+type Client = {
+  match: OnlineMatch;
+  read: (state: MatchState) => PlayerInput;
+  behind: number;
+  // 端末ごとに異なる時計
+  clock: number;
+  updates: Update[];
+  jumps: number[];
+  // 打球が決まった後の、球の位置のやり直しの幅
+  bends: number[];
+  // 結果を待たずに見せた、自分の打球
+  shown: number;
+};
+
+// 片道delayの遅れ (tick) で通信する、2人とサーバーの試合
+function play(delay: (now: number) => number, until: (host: HostedMatch, now: number) => boolean) {
+  const host = new HostedMatch(LEVEL, seededRng(7));
+  const mail: { at: number; open: () => void }[] = [];
+  // 順番は入れ替わらない
+  const lastAt = [0, 0, 0, 0];
+  let now = 0;
+  const post = (line: number, open: () => void) => {
+    lastAt[line] = Math.max(lastAt[line]!, now + delay(now));
+    mail.push({ at: lastAt[line]!, open });
+  };
+  const clients = ([0, 1] as const).map((side): Client => {
+    const send = (timed: TimedInput) => post(side, () => host.receive(side, timed, now));
+    return {
+      match: new OnlineMatch(createFriendMatch(LEVEL), send),
+      read: createCpu(0, LEVEL, seededRng(side + 1)),
+      behind: 0,
+      clock: side * 5000,
+      updates: [],
+      jumps: [],
+      bends: [],
+      shown: 0,
+    };
+  });
+  // 参加した人から見ると、相手のサーブで始まる
+  clients[1]!.match.state = clients[1]!.match.previous = host.viewFor(1, host.state).state;
+
+  for (; !until(host, now) && now < 120 * 60 * 40; now++) {
+    for (const { open } of mail.filter(({ at }) => at <= now)) open();
+    mail.splice(0, mail.length, ...mail.filter(({ at }) => at > now));
+    if (now % BATCH === 0) {
+      for (const state of host.advance(now)) {
+        clients.forEach(({ match, updates, clock, jumps, bends }, i) => {
+          const view = host.viewFor(i as Side, state);
+          post(2 + i, () => {
+            const before = match.state.players[0].position;
+            const { ball } = match.state;
+            const settled = ball && ball.shot === match.official.shots;
+            const serving = match.state.phase.name !== 'rally';
+            updates.push(match.receive(view.state, view.gap, now + clock));
+            const after = match.state.players[0].position;
+            const moved = match.state.ball;
+            if (settled && moved?.shot === ball.shot) bends.push(groundDistance(ball.position, moved.position));
+            if (!serving) jumps.push(Math.hypot(after.x - before.x, after.z - before.z));
+          });
+        });
+      }
+    }
+    if (now % FRAME !== 0) continue;
+    clients.forEach((client) => {
+      const { match } = client;
+      for (client.behind += FRAME * match.rate; client.behind >= 1; client.behind--) {
+        const { events } = match.next(client.read(match.state), now + client.clock);
+        client.shown += events.filter(({ kind }) => kind === 'hit').length;
+      }
+    });
+  }
+  return { host, clients, now };
+}
+
+const steady = (ticks: number) => () => ticks;
+const switching = (a: number, b: number) => (now: number) => (Math.floor(now / 1800) % 2 ? b : a);
+const uneven = (from: number, to: number, rng = seededRng(3)) => () => from + rng() * (to - from);
+
+describe('通信に遅れがある試合', () => {
+  const over = (host: HostedMatch) => host.state.phase.name === 'over';
+
+  it.each([
+    ['なし', steady(0)],
+    ['片道50〜150ミリ秒', uneven(6, 18)],
+    ['片道25ミリ秒と300ミリ秒の交互', switching(3, 36)],
+  ])('遅れ%sで、最後まで同じ結果になる', (_, delay) => {
+    let ended = 0;
+    const { host, clients } = play(delay, (host, now) => {
+      if (over(host)) ended ||= now;
+      return ended > 0 && now > ended + 60;
+    });
+    const { score } = host.state;
+    expect(clients[0]!.match.official.score).toEqual(score);
+    expect(clients[1]!.match.official.score.games).toEqual([score.games[1], score.games[0]]);
+    for (const { match, jumps, bends, shown, updates } of clients) {
+      expect(match.official.phase.name).toBe('over');
+      // 自分の位置は、ほぼ先読みどおり
+      const moved = jumps.filter((distance) => distance > 0.05).length;
+      expect(moved / jumps.length).toBeLessThan(0.05);
+      expect(Math.max(...bends)).toBeLessThan(1e-6);
+      // どちらの打球も1度ずつ見せる
+      const heard = updates.flatMap(({ events }) => events).filter(({ kind }) => kind === 'hit').length;
+      expect(shown + heard).toBe(host.state.shots);
+      expect(shown).toBeGreaterThan(host.state.shots / 3);
+    }
+  });
+
+  it('操作が届かない選手を止め、30秒で打ち切る', () => {
+    const host = new HostedMatch(LEVEL, seededRng(1));
+    const input: PlayerInput = { move: { x: 1, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
+    host.receive(0, { tick: 1, at: 0, input }, 0);
+    host.receive(1, { tick: 1, at: 0, input }, 0);
+    host.advance(100);
+    expect(host.state.players[1].velocity.x).toBeLessThan(0);
+    host.advance(240);
+    expect(host.state.players[1].velocity.x).toBeCloseTo(0);
+    host.receive(0, { tick: 3600, at: 0, input }, 3600);
+    expect([host.isAbandoned(3600), host.isAbandoned(3601)]).toEqual([false, true]);
+  });
+
+  it('まだ来ていない人は、5分待つ', () => {
+    const host = new HostedMatch(LEVEL, seededRng(1));
+    expect([host.isAbandoned(300 * 120), host.isAbandoned(300 * 120 + 1)]).toEqual([false, true]);
+  });
+
+  it('先の時点を名乗る操作も、1秒以内に使う', () => {
+    const host = new HostedMatch(LEVEL, seededRng(1));
+    const input: PlayerInput = { move: { x: 1, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
+    host.receive(0, { tick: 1e9, at: 0, input }, 0);
+    host.advance(119);
+    expect(host.state.players[0].velocity.x).toBe(0);
+    host.receive(0, { tick: 1e9, at: 0, input }, 119);
+    host.advance(125);
+    expect(host.state.players[0].velocity.x).toBeGreaterThan(0);
+  });
+});

@@ -1,84 +1,162 @@
-import type { PlayerInput } from '../core/match';
-import type { Side } from '../core/score';
-import { SHOT_TYPES, type ShotType } from '../core/shots';
+import type { LossReason, MatchBall, MatchEvent, MatchState, Phase, Player, ShotEvent } from '../core/match';
+import type { Point } from '../core/player';
+import type { Score, Side } from '../core/score';
+import { MAX_LEVEL, MIN_LEVEL, SHOT_TYPES } from '../core/shots';
+import { evenSkills } from '../core/skills';
+import type { Vec3 } from '../core/vec';
+import { DEFAULT_LOOK, parseLook, type Look } from '../render/look';
+import type { TimedInput } from './hostedMatch';
+import {
+  between,
+  boolean,
+  integer,
+  list,
+  matching,
+  nullable,
+  number,
+  object,
+  oneOf,
+  pair,
+  tagged,
+  within,
+  type Parser,
+} from './parse';
+
+type MovingPlayer = Omit<Player, 'level' | 'skills'>;
+// 試合中に変わらないレベルとスキルを除いた状態
+type Snapshot = Omit<MatchState, 'players'> & { players: [MovingPlayer, MovingPlayer] };
 
 // 端末とサーバーの間でやり取りするデータ
-export type ClientMessage = { kind: 'input'; input: PlayerInput };
+export type ClientMessage = { kind: 'input' } & TimedInput;
 export type ServerMessage =
   | { kind: 'room'; code: string }
-  | { kind: 'ready' }
-  | { kind: 'input'; side: Side; input: PlayerInput };
+  // lookは相手の見た目
+  | { kind: 'start'; level: number; look: Look; state: Snapshot }
+  // gapは、受け取る端末の時計とのずれ
+  | { kind: 'state'; gap: number | null; state: Snapshot };
 
 // サーバーから切断するときの理由
-export const CLOSE = { invalid: 4400, notFound: 4404, expired: 4408, left: 4410, busy: 4429 } as const;
+export const CLOSE = {
+  over: 1000,
+  invalid: 4400,
+  notFound: 4404,
+  expired: 4408,
+  timeUp: 4409,
+  left: 4410,
+  busy: 4429,
+} as const;
 
 // 読み間違えやすい I O 0 1 を除いた32文字
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 
-// 相手を待つ時間
+// 相手を待つ時間と、1試合の上限
 export const WAIT_MS = 5 * 60_000;
+export const MATCH_MS = 30 * 60_000;
 // 電波の回復後にまとめて届く分を見込んだ、1人から10秒間に受け付ける数
 export const MAX_MESSAGES = 600;
 
-const MAX_LENGTH = 1_000;
+const MAX_CLIENT_LENGTH = 1_000;
+const MAX_SERVER_LENGTH = 10_000;
 // 狙いとして受け付ける、コート中央からの距離 (m)
 const MAX_AIM = 30;
 
-type Fields = Record<string, unknown>;
+const side = oneOf<Side>(0, 1);
+const shot = oneOf(...SHOT_TYPES);
+const point = object<Point>({ x: number, z: number });
+const vec = object<Vec3>({ x: number, y: number, z: number });
 
-const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
+const flying = { type: shot, power: number, position: vec, velocity: vec, spin: vec };
 
-function parsePoint(value: unknown, limit: number): { x: number; z: number } | null {
-  if (!isFields(value)) return null;
-  const { x, z } = value;
-  if (typeof x !== 'number' || typeof z !== 'number') return null;
-  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  const clamp = (v: number) => Math.min(limit, Math.max(-limit, v));
-  return { x: clamp(x), z: clamp(z) };
-}
+const snapshot = object<Snapshot>({
+  tick: integer,
+  players: pair(
+    object<MovingPlayer>({
+      position: point,
+      velocity: point,
+      reserved: nullable(shot),
+      lastHit: nullable(object({ time: number, kind: oneOf('stroke', 'volley', 'serve') })),
+    }),
+  ),
+  ball: nullable(
+    object<MatchBall>({
+      ...flying,
+      bounces: integer,
+      hitter: side,
+      serve: boolean,
+      touchedNet: boolean,
+      shot: integer,
+    }),
+  ),
+  phase: tagged<Phase, 'name'>('name', {
+    serve: object({ windup: nullable(object({ type: shot, until: number })) }),
+    rally: object({}),
+    pause: object({ until: number }),
+    over: object({ winner: side }),
+  }),
+  score: object<Score>({ points: pair(integer), games: pair(integer) }),
+  server: side,
+  secondServe: boolean,
+  shots: integer,
+  events: list(
+    tagged<MatchEvent, 'kind'>('kind', {
+      hit: object({ hit: object<ShotEvent>({ ...flying, player: side, time: number }) }),
+      bounce: object({ position: vec }),
+      fault: object({ reason: oneOf('out', 'net') }),
+      point: object({
+        winner: side,
+        reason: oneOf<LossReason>('out', 'net', 'doubleFault', 'notReturned'),
+        gameWon: boolean,
+      }),
+    }),
+  ),
+});
 
-function parseInput(value: unknown): PlayerInput | null {
-  if (!isFields(value)) return null;
-  const move = parsePoint(value.move, 1);
-  const aim = parsePoint(value.aim, MAX_AIM);
-  const shot = value.shot as ShotType | null;
-  if (!move || !aim || (shot !== null && !SHOT_TYPES.includes(shot))) return null;
-  return { move, aim, shot };
-}
+const move = within(1);
+const aim = within(MAX_AIM);
 
-function parseFields(data: unknown): Fields | null {
-  if (typeof data !== 'string' || data.length > MAX_LENGTH) return null;
+const clientMessage = tagged<ClientMessage, 'kind'>('kind', {
+  input: object({
+    tick: integer,
+    at: number,
+    input: object({
+      move: object<Point>({ x: move, z: move }),
+      aim: object<Point>({ x: aim, z: aim }),
+      shot: nullable(shot),
+    }),
+  }),
+});
+
+const look: Parser<Look> = (value) => parseLook(value) ?? DEFAULT_LOOK;
+
+const serverMessage = tagged<ServerMessage, 'kind'>('kind', {
+  room: object({ code: matching(CODE) }),
+  start: object({ level: between(MIN_LEVEL, MAX_LEVEL), look, state: snapshot }),
+  state: object({ gap: nullable(number), state: snapshot }),
+});
+
+// 届いたデータの検査。想定外の形はnull
+function parse<T>(data: unknown, parser: Parser<T>, maxLength: number): T | null {
+  if (typeof data !== 'string' || data.length > maxLength) return null;
   try {
-    const value: unknown = JSON.parse(data);
-    return isFields(value) ? value : null;
+    return parser(JSON.parse(data));
   } catch {
     return null;
   }
 }
 
-// 届いたデータの検査。想定外の形はnull
-export function parseClientMessage(data: unknown): ClientMessage | null {
-  const fields = parseFields(data);
-  const input = fields?.kind === 'input' ? parseInput(fields.input) : null;
-  return input && { kind: 'input', input };
+export const parseClientMessage = (data: unknown): ClientMessage | null =>
+  parse(data, clientMessage, MAX_CLIENT_LENGTH);
+export const parseServerMessage = (data: unknown): ServerMessage | null =>
+  parse(data, serverMessage, MAX_SERVER_LENGTH);
+
+export function toSnapshot(state: MatchState): Snapshot {
+  const strip = ({ level: _, skills: __, ...moving }: Player): MovingPlayer => moving;
+  return { ...state, players: [strip(state.players[0]), strip(state.players[1])] };
 }
 
-export function parseServerMessage(data: unknown): ServerMessage | null {
-  const fields = parseFields(data);
-  switch (fields?.kind) {
-    case 'room': {
-      const { code } = fields;
-      return typeof code === 'string' && CODE.test(code) ? { kind: 'room', code } : null;
-    }
-    case 'ready':
-      return { kind: 'ready' };
-    case 'input': {
-      const { side } = fields;
-      const input = parseInput(fields.input);
-      return input && (side === 0 || side === 1) ? { kind: 'input', side, input } : null;
-    }
-    default:
-      return null;
-  }
+export function fromSnapshot(state: Snapshot, level: number): MatchState {
+  const skills = evenSkills(level);
+  const [a, b] = state.players;
+  return { ...state, players: [{ ...a, level, skills }, { ...b, level, skills }] };
 }
