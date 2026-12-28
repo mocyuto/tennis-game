@@ -1,210 +1,214 @@
+import type { VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
-import { Head } from './head';
-import { LOOK_PARTS, type Look } from './look';
-import { ellipsoid, lathe, pivot, ring, toon, tube } from './shapes';
+import type { Look } from './look';
+import { loadModel, type ArmSize, type Model } from './model';
 
+// 動きの計算に使う脚の長さ。モデルの長さへは描画時に換算
 export const LEG_LENGTH = 0.44;
-const FOOT_HEIGHT = 0.06;
-export const HIP_HEIGHT = LEG_LENGTH + FOOT_HEIGHT;
+export const HIP_HEIGHT = LEG_LENGTH + 0.06;
 
-// ウェアの差し色と下の色
-const WEAR: Record<Look['wear'], { accent: string; bottom: string }> = {
-  white: { accent: '#2f7dd1', bottom: '#27405f' },
-  red: { accent: '#ffffff', bottom: '#2c2f3a' },
-  blue: { accent: '#ffffff', bottom: '#f3f6f9' },
-  green: { accent: '#f6e27a', bottom: '#1f4a3a' },
-  yellow: { accent: '#3a3f4b', bottom: '#3a3f4b' },
-  purple: { accent: '#ffd9f2', bottom: '#33275a' },
+export type Mood = 'normal' | 'effort' | 'happy' | 'sad';
+
+// 気分ごとの表情の強さ
+const FACES = {
+  happy: { effort: 0, happy: 1, sad: 0 },
+  angry: { effort: 0.5, happy: 0, sad: 0 },
+  sad: { effort: 0, happy: 0, sad: 1 },
 };
+const BLINK_EVERY = 3.4;
+const BLINK_SECONDS = 0.12;
+// 位置が飛んだとみなす、1フレームの移動 (m)
+const JUMP = 0.5;
+const RETRY_MS = 3000;
+// 腕を下ろしたときに脇を開ける角度
+const ARM_OPEN = 0.16;
 
-export type Arm = { shoulder: THREE.Group; elbow: THREE.Group };
-export type Leg = { hip: THREE.Group; knee: THREE.Group; ankle: THREE.Group };
+const FINGERS = ['Index', 'Middle', 'Ring', 'Little'] as const;
+const FINGER_JOINTS = ['Proximal', 'Intermediate', 'Distal'] as const;
 
-export type Body = {
-  object: THREE.Group;
-  pelvis: THREE.Group;
-  // 脚全体の向き
-  lower: THREE.Group;
-  torso: THREE.Group;
-  head: Head;
-  racketArm: Arm;
-  offArm: Arm;
-  wrist: THREE.Group;
-  racket: THREE.Group;
-  legs: [Leg, Leg];
-  skirt: Skirt | null;
-};
+const Z = new THREE.Vector3(0, 0, 1);
 
-const SKIRT_TOP = 0.03;
-const SKIRT_LENGTH = 0.18;
+const turn = (x: number, y: number, z: number) =>
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+const roll = (angle: number) => new THREE.Quaternion().setFromAxisAngle(Z, angle);
 
-// 腰の太さを保ち、裾だけが前後に広がるスカート
-class Skirt {
+function joint(): THREE.Object3D {
+  const object = new THREE.Object3D();
+  object.rotation.order = 'YXZ';
+  return object;
+}
+
+export const armOpen = (pitch: number) => ARM_OPEN * Math.max(0, Math.cos(pitch));
+
+const arm = () => ({ shoulder: joint(), elbow: joint() });
+const leg = () => ({ hip: joint(), knee: joint(), ankle: joint() });
+
+// 腕を下ろした姿勢を基準にした関節の回転と、それを写すモデル。-zが正面
+export class Body {
   readonly object = new THREE.Group();
-  private readonly cloth: THREE.Mesh;
-  private readonly hem: THREE.Mesh;
-  private readonly depths: number[] = [];
+  readonly pelvis = joint();
+  // 脚全体の向き
+  readonly lower = joint();
+  readonly torso = joint();
+  readonly head = joint();
+  readonly racketArm = arm();
+  readonly offArm = arm();
+  readonly wrist = joint();
+  readonly racket = joint();
+  // 右、左の順
+  readonly legs = [leg(), leg()];
+  private model: Model | null = null;
+  private look: Look | null = null;
+  // 読み込み中と再試行待ちの種類
+  private readonly loading = new Set<Look['model']>();
+  private time = Math.random() * BLINK_EVERY;
+  private readonly lastPosition = new THREE.Vector3();
+  // 髪とスカートの揺れを止めて始める印
+  private unsettled = false;
+  // 左手の握り。0で軽く開き、1で拳
+  private fist = 0;
 
-  constructor(material: THREE.Material, trim: THREE.Material) {
-    const profile = Array.from({ length: 9 }, (_, i): [number, number] => [
-      0.165 + 0.097 * (i / 8) ** 0.8,
-      SKIRT_TOP - (SKIRT_LENGTH * i) / 8,
-    ]);
-    material.side = THREE.DoubleSide;
-    this.cloth = lathe(material, profile);
-    this.hem = ring(trim, 0.262, 0.008, SKIRT_TOP - SKIRT_LENGTH);
-    const position = this.cloth.geometry.getAttribute('position');
-    for (let i = 0; i < position.count; i++) this.depths.push(position.getZ(i));
-    this.object.add(this.cloth, this.hem);
+  // 読み込みが終わるまでは前の見た目のまま
+  setLook(look: Look): void {
+    if (look === this.look) return;
+    this.look = look;
+    if (this.model?.kind === look.model) this.model.paint(look);
+    else if (!this.loading.has(look.model)) void this.load(look.model);
   }
 
-  spread(amount: number): void {
-    const position = this.cloth.geometry.getAttribute('position');
-    this.depths.forEach((z, i) => {
-      const down = Math.max(0, SKIRT_TOP - position.getY(i)) / SKIRT_LENGTH;
-      position.setZ(i, z * (0.86 + amount * Math.sqrt(down)));
-    });
-    position.needsUpdate = true;
-    this.hem.scale.y = 0.86 + amount;
+  get arm(): ArmSize | null {
+    return this.model?.arm ?? null;
   }
-}
 
-function createRacket(color: string): THREE.Group {
-  const racket = new THREE.Group();
-  const frame = toon(color);
-  const grip = tube(toon('#2a2d36'), 0.017, 0.02, 0.15, 0.05);
-  const throat = tube(frame, 0.012, 0.014, 0.12, -0.1);
-  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.015, 10, 36), frame);
-  const strings = new THREE.Mesh(
-    new THREE.CircleGeometry(0.133, 36),
-    new THREE.MeshBasicMaterial({
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  for (const part of [hoop, strings]) {
-    part.position.y = -0.38;
-    part.scale.y = 1.22;
+  // 左手に載せた球の中心。読み込み前はnull
+  get palm(): THREE.Vector3 | null {
+    const palm = this.model?.bone('leftMiddleProximal').getWorldPosition(new THREE.Vector3());
+    return palm ? palm.setY(palm.y + 0.08) : null;
   }
-  racket.add(grip, throat, hoop, strings);
-  return racket;
-}
 
-export function createBody(look: Look): Body {
-  const color = LOOK_PARTS.wear.choices[look.wear].color!;
-  const skin = toon(LOOK_PARTS.skin.choices[look.skin].color!);
-  const shirt = toon(color);
-  const accent = toon(WEAR[look.wear].accent);
-  const bottom = toon(WEAR[look.wear].bottom);
-  const white = toon('#ffffff');
+  // 腰を落とした姿勢での、モデルの下がり (m)
+  drop(crouch: number): number {
+    return (crouch / LEG_LENGTH) * (this.model?.legLength ?? 0);
+  }
 
-  const object = new THREE.Group();
-  const pelvis = pivot(object, [0, HIP_HEIGHT, 0]);
-  const lower = pivot(pelvis, [0, 0, 0]);
-  const torso = pivot(pelvis, [0, 0.02, 0]);
-
-  // 裾が少し広がるポロシャツ
-  const trunk = new THREE.Group();
-  trunk.scale.z = 0.8;
-  trunk.add(
-    lathe(shirt, [
-      [0, 0.0],
-      [0.178, 0.0],
-      [0.172, 0.06],
-      [0.158, 0.16],
-      [0.162, 0.26],
-      [0.15, 0.34],
-      [0.105, 0.39],
-      [0.06, 0.41],
-      [0, 0.41],
-    ]),
-    ring(accent, 0.175, 0.011, 0.02),
-    lathe(accent, [
-      [0.1605, 0.2],
-      [0.1645, 0.23],
-      [0.1645, 0.26],
-    ]),
-  );
-  torso.add(trunk, ring(accent, 0.075, 0.02, 0.4), tube(skin, 0.055, 0.06, 0.08, 0.46));
-
-  const head = new Head(look, look.wear === 'white' ? WEAR.white.accent : color);
-  head.object.position.y = 0.68;
-  torso.add(head.object);
-
-  const createArm = (side: 1 | -1): Arm => {
-    const shoulder = pivot(torso, [side * 0.165, 0.335, 0]);
-    const sleeve = tube(shirt, 0.058, 0.075, 0.12, 0.025);
-    shoulder.add(
-      ellipsoid(shirt, [0.062, 0.055, 0.062]),
-      sleeve,
-      ring(accent, 0.07, 0.009, -0.09),
-      tube(skin, 0.042, 0.038, 0.17),
-    );
-    const elbow = pivot(shoulder, [0, -0.17, 0]);
-    elbow.add(
-      ellipsoid(skin, [0.039, 0.039, 0.039]),
-      tube(skin, 0.038, 0.033, 0.16),
-      tube(accent, 0.043, 0.043, 0.045, -0.1),
-      ellipsoid(skin, [0.05, 0.052, 0.05], [0, -0.185, 0]),
-    );
-    return { shoulder, elbow };
-  };
-  const racketArm = createArm(1);
-  const offArm = createArm(-1);
-  const wrist = pivot(racketArm.elbow, [0, -0.185, 0]);
-  const racket = createRacket(look.wear === 'white' ? WEAR.white.accent : color);
-  wrist.add(racket);
-
-  const createLeg = (side: 1 | -1): Leg => {
-    const hip = pivot(lower, [side * 0.085, 0, 0]);
-    const knee = pivot(hip, [0, -LEG_LENGTH / 2, 0]);
-    const ankle = pivot(knee, [0, -LEG_LENGTH / 2, 0]);
-    hip.add(tube(skin, 0.068, 0.056, LEG_LENGTH / 2));
-    if (look.bottoms === 'shorts') {
-      hip.add(tube(bottom, 0.088, 0.1, 0.16, 0.02), ring(accent, 0.099, 0.007, -0.135));
-    } else {
-      // スカートの下のインナー
-      hip.add(tube(bottom, 0.076, 0.066, 0.17, 0.01));
+  private async load(kind: Look['model']): Promise<void> {
+    let model: Model;
+    this.loading.add(kind);
+    try {
+      model = await loadModel(kind);
+    } catch (error) {
+      console.error('モデルの読み込みに失敗', error);
+      setTimeout(() => {
+        this.loading.delete(kind);
+        if (this.look?.model === kind && this.model?.kind !== kind) void this.load(kind);
+      }, RETRY_MS);
+      return;
     }
-    knee.add(
-      ellipsoid(skin, [0.056, 0.056, 0.056]),
-      tube(skin, 0.055, 0.046, LEG_LENGTH / 2),
-      tube(white, 0.053, 0.05, 0.085, -0.135),
-    );
-    ankle.add(
-      ellipsoid(white, [0.068, 0.055, 0.075], [0, -0.005, 0.01]),
-      ellipsoid(white, [0.07, 0.045, 0.085], [0, -0.02, -0.065]),
-      ellipsoid(accent, [0.074, 0.02, 0.13], [0, -0.045, -0.03]),
-      ellipsoid(accent, [0.045, 0.014, 0.03], [0, 0.014, -0.075]),
-    );
-    return { hip, knee, ankle };
-  };
+    this.loading.delete(kind);
+    // 待つ間に別の見た目が選ばれた場合
+    if (this.look?.model !== kind || this.model?.kind === kind) {
+      model.dispose();
+      return;
+    }
+    model.paint(this.look);
+    this.model?.dispose();
+    this.model = model;
+    this.poseRacketHand(model);
+    this.object.add(model.vrm.scene);
+    this.unsettled = true;
+  }
 
-  const waist = lathe(bottom, [
-    [0, -0.06],
-    [0.13, -0.05],
-    [0.17, 0.0],
-    [0.16, 0.04],
-  ]);
-  waist.scale.z = 0.82;
-  lower.add(waist);
-  const skirt = look.bottoms === 'skirt' ? new Skirt(bottom, accent) : null;
-  if (skirt) lower.add(skirt.object);
+  update(mood: Mood, seconds: number): void {
+    if (!this.model) return;
+    this.time += seconds;
+    this.applyPose(this.model);
+    this.applyFace(this.model, mood, seconds);
+    this.fist += ((mood === 'happy' ? 1 : 0) - this.fist) * (1 - Math.exp(-seconds * 12));
+    this.poseOffHand(this.model);
+    const { vrm } = this.model;
+    // 読み込み直後とサーブ位置へ飛んだときに、髪が暴れるのを防止
+    if (this.unsettled || this.lastPosition.distanceTo(this.object.position) > JUMP) {
+      vrm.humanoid.update();
+      this.object.updateWorldMatrix(true, true);
+      vrm.springBoneManager?.reset();
+      this.unsettled = false;
+    }
+    this.lastPosition.copy(this.object.position);
+    vrm.update(seconds);
+  }
 
-  return {
-    object,
-    pelvis,
-    lower,
-    torso,
-    head,
-    racketArm,
-    offArm,
-    wrist,
-    racket,
-    legs: [createLeg(1), createLeg(-1)],
-    skirt,
-  };
+  private applyPose(model: Model): void {
+    const set = (name: VRMHumanBoneName, rotation: THREE.Quaternion) =>
+      model.bone(name).quaternion.copy(rotation);
+    const share = (rotation: THREE.Quaternion, amount: number) =>
+      new THREE.Quaternion().slerp(rotation, amount);
+    const { lower, torso, head } = this;
+
+    model.bone('hips').position.y =
+      model.hipHeight - ((HIP_HEIGHT - this.pelvis.position.y) / LEG_LENGTH) * model.legLength;
+    set('hips', lower.quaternion);
+    // ひねりと前傾は背骨の2か所、首の動きは首と頭に分配
+    const bend = share(lower.quaternion.clone().invert().multiply(torso.quaternion), 0.5);
+    set('spine', bend);
+    set('chest', bend);
+    const neck = share(head.quaternion, 0.35);
+    set('neck', neck);
+    set('head', neck.clone().invert().multiply(head.quaternion));
+
+    // モデルの基準は腕を横に伸ばした姿勢
+    for (const [side, { shoulder, elbow }, sign] of [
+      ['right', this.racketArm, -1],
+      ['left', this.offArm, 1],
+    ] as const) {
+      const down = roll((sign * Math.PI) / 2);
+      const back = down.clone().invert();
+      // 腕を下ろすほど脇を開け、袖のめり込みを防止
+      const open = roll(-sign * armOpen(shoulder.rotation.x));
+      set(`${side}UpperArm`, open.multiply(shoulder.quaternion).multiply(down));
+      set(`${side}LowerArm`, back.clone().multiply(elbow.quaternion).multiply(down));
+      if (side === 'left') continue;
+      set('rightHand', back.clone().multiply(this.wrist.quaternion).multiply(down));
+      model.hold.quaternion.copy(back).multiply(this.racket.quaternion).multiply(down);
+    }
+    this.legs.forEach(({ hip, knee, ankle }, i) => {
+      const side = i === 0 ? 'right' : 'left';
+      set(`${side}UpperLeg`, hip.quaternion);
+      set(`${side}LowerLeg`, knee.quaternion);
+      set(`${side}Foot`, ankle.quaternion);
+    });
+  }
+
+  private applyFace({ vrm }: Model, mood: Mood, seconds: number): void {
+    const faces = vrm.expressionManager;
+    if (!faces) return;
+    const blend = 1 - Math.exp(-seconds * 12);
+    for (const [name, strength] of Object.entries(FACES)) {
+      const target = mood === 'normal' ? 0 : strength[mood];
+      const now = faces.getValue(name) ?? 0;
+      faces.setValue(name, now + (target - now) * blend);
+    }
+    const blinking = mood === 'normal' && this.time % BLINK_EVERY < BLINK_SECONDS;
+    faces.setValue('blink', blinking ? 1 : 0);
+  }
+
+  private poseRacketHand(model: Model): void {
+    this.curlFingers(model, 'right', -1.25);
+    model.bone('rightThumbMetacarpal').quaternion.copy(turn(0, -0.5, -0.35));
+    model.bone('rightThumbProximal').quaternion.copy(turn(0, -0.5, -0.2));
+    model.bone('rightThumbDistal').quaternion.copy(turn(0, -0.7, 0));
+  }
+
+  private poseOffHand(model: Model): void {
+    const { fist } = this;
+    this.curlFingers(model, 'left', 0.35 + fist);
+    model.bone('leftThumbMetacarpal').quaternion.copy(turn(0, 0.35 + 0.15 * fist, 0.2 + 0.15 * fist));
+    model.bone('leftThumbProximal').quaternion.copy(turn(0, 0.5 * fist, 0.2 * fist));
+    model.bone('leftThumbDistal').quaternion.copy(turn(0, 0.7 * fist, 0));
+  }
+
+  private curlFingers(model: Model, side: 'left' | 'right', angle: number): void {
+    for (const finger of FINGERS) {
+      for (const part of FINGER_JOINTS) model.bone(`${side}${finger}${part}`).quaternion.copy(roll(angle));
+    }
+  }
 }

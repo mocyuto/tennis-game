@@ -15,7 +15,7 @@ import type { Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { lerp, type Vec3 } from '../core/vec';
 import { Character, type Motion, type Relative } from './character';
-import { DEFAULT_LOOK, type Look } from './look';
+import type { Look } from './look';
 import type { CourtScene } from './scene';
 import { SHOT_COLORS } from './style';
 import { Trail } from './trail';
@@ -43,7 +43,7 @@ function disc(radius: number, color: string, opacity: number, y: number): THREE.
 
 export class MatchView {
   private readonly root = new THREE.Group();
-  private characters: [Character, Character];
+  private readonly characters: [Character, Character] = [new Character(), new Character()];
   private readonly playerShadows = [0, 1].map(() => disc(0.3, '#000000', 0.35, 0.014));
   private hits: [Hit | null, Hit | null] = [null, null];
   private winner: Side | null = null;
@@ -70,7 +70,7 @@ export class MatchView {
     this.reach.rotation.x = -Math.PI / 2;
     this.landing.rotation.x = -Math.PI / 2;
     this.landing.add(new THREE.Mesh(new THREE.CircleGeometry(0.08, 20), new THREE.MeshBasicMaterial()));
-    this.characters = this.createCharacters([DEFAULT_LOOK, DEFAULT_LOOK]);
+    this.characters[1].object.rotation.y = Math.PI;
     this.root.add(
       this.trail.object,
       this.ball,
@@ -79,21 +79,14 @@ export class MatchView {
       this.landing,
       this.reach,
       ...this.playerShadows,
+      ...this.characters.map((c) => c.object),
     );
     scene.root.add(this.root);
     this.setVisible(false);
   }
 
-  private createCharacters([own, rival]: [Look, Look]): [Character, Character] {
-    const characters: [Character, Character] = [new Character(own), new Character(rival)];
-    characters[1].object.rotation.y = Math.PI;
-    this.root.add(...characters.map((c) => c.object));
-    return characters;
-  }
-
   setLooks(looks: [Look, Look]): void {
-    for (const character of this.characters) character.dispose();
-    this.characters = this.createCharacters(looks);
+    looks.forEach((look, side) => this.characters[side]!.setLook(look));
   }
 
   setVisible(visible: boolean): void {
@@ -218,7 +211,8 @@ export class MatchView {
     // サーブ前は手元、トス中は打点まで上昇
     const end = endOf(server);
     const { position } = state.players[server];
-    const hand = { x: position.x - 0.18 * end, y: 0.85, z: position.z - 0.38 * end };
+    const palm = this.characters[server].palm;
+    const hand = palm ?? { x: position.x, y: 1.1, z: position.z - 0.4 * end };
     if (!phase.windup) return hand;
     const left = (phase.windup.until - state.tick) / STEPS_PER_SECOND / TOSS_SECONDS;
     const contact = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH * end };

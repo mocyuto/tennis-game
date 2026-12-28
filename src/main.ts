@@ -15,6 +15,7 @@ import { MenuHero } from './menuHero';
 import { Practice } from './practice';
 import { rivalLook } from './render/look';
 import { MatchView } from './render/matchView';
+import { prefetchModels } from './render/model';
 import { CourtScene } from './render/scene';
 import { SHOT_COLORS } from './render/style';
 import { loadProgress, saveProgress } from './save/storage';
@@ -156,6 +157,7 @@ function updateMatch(seconds: number): void {
 
 document.body.append(createSoundPanel(sound));
 showMenu();
+prefetchModels();
 scene.start((seconds) => {
   if (mode === 'match') updateMatch(seconds);
   if (mode === 'practice') practice.update(seconds);
