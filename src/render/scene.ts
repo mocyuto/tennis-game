@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AimPoint } from '../core/aim';
+import type { Area } from '../core/practice';
 import { isUpright } from '../input/device';
 import { createCourt } from './court';
 import { Stands } from './stands';
@@ -7,16 +8,19 @@ import { Stands } from './stands';
 // 縦向きのスマホで映像を上へずらす、画面の高さに対する割合。style.cssの欄の高さの半分
 const PANEL_LIFT = 0.23;
 
-// 描画の土台。コート、観客席、カメラ、狙いの印
+// 描画の土台。コート、観客席、カメラ、狙いの印、練習の枠
 export class CourtScene {
   readonly root = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly stands = new Stands();
-  private readonly raycaster = new THREE.Raycaster();
-  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private hasPanel = false;
   private readonly aimMark: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  // 練習で球を入れる枠
+  private readonly target = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false }),
+  );
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -32,7 +36,9 @@ export class CourtScene {
       new THREE.MeshBasicMaterial(),
     );
     this.aimMark.rotation.x = -Math.PI / 2;
-    this.root.add(this.aimMark);
+    this.target.rotation.x = -Math.PI / 2;
+    this.root.add(this.aimMark, this.target);
+    this.setTarget(null);
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -44,23 +50,20 @@ export class CourtScene {
     this.aimMark.material.color.set(color);
   }
 
+  setTarget(area: Area | null, color = '#ffffff'): void {
+    this.target.visible = area !== null;
+    if (!area) return;
+    const [left, right] = area.x;
+    const [near, far] = area.depth;
+    this.target.position.set((left + right) / 2, 0.012, -(near + far) / 2);
+    this.target.scale.set(right - left, far - near, 1);
+    this.target.material.color.set(color);
+  }
+
   // 操作の欄を重ねて表示するか
   setPanel(visible: boolean): void {
     this.hasPanel = visible;
     this.resize();
-  }
-
-  // 画面上の位置に対応するコート上の座標。空を指す場合はnull
-  pick({ x, y }: { x: number; y: number }): AimPoint | null {
-    const rect = this.canvas.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((x - rect.left) / rect.width) * 2 - 1,
-      -((y - rect.top) / rect.height) * 2 + 1,
-    );
-    this.camera.updateMatrixWorld();
-    this.raycaster.setFromCamera(pointer, this.camera);
-    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
-    return hit && { x: hit.x, z: hit.z };
   }
 
   // 画面の横位置に対応する、奥行きzでのコート上のx座標

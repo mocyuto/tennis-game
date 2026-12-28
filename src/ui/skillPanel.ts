@@ -3,10 +3,10 @@ import {
   ABILITIES,
   LEARNABLE_SHOTS,
   MAX_STAGE,
-  NEW_SKILLS,
   isUnlocked,
   pointsLeft,
   raiseSkill,
+  resetSkills,
   type Ability,
   type SkillChoice,
 } from '../core/skills';
@@ -66,7 +66,7 @@ export function createSkillPanel(
       <h2>スキル<span class="${left > 0 ? 'left some' : 'left'}">残り ${left} ポイント</span></h2>
       <ul>${ABILITIES.map((ability) => abilityRow(ability, left)).join('')}</ul>
       <ul class="learn">${LEARNABLE_SHOTS.map((type) => shotRow(type, left)).join('')}</ul>
-      <button type="button" class="reset" aria-disabled="${left === pointsLeft(level, NEW_SKILLS)}">すべて振り直す</button>
+      <button type="button" class="reset" aria-disabled="${left === pointsLeft(level, resetSkills(skills))}">すべて振り直す</button>
       ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じると振り分けが元に戻ります。</p>'}`;
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-skill]')) {
       const choice = button.dataset.skill as SkillChoice;
@@ -74,7 +74,7 @@ export function createSkillPanel(
         update(raiseSkill(level, skills, choice), `[data-skill=${choice}]`),
       );
     }
-    root.querySelector('.reset')!.addEventListener('click', () => update(NEW_SKILLS, '.reset'));
+    root.querySelector('.reset')!.addEventListener('click', () => update(resetSkills(skills), '.reset'));
   }
 
   render();

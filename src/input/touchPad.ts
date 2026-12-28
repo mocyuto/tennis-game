@@ -12,7 +12,7 @@ type Touch = { id: number; x: number; y: number };
 const sourceOf = ({ id }: Touch) => `touch${id}`;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
-// 試合中の指での操作。画面の左半分がスティック、右半分が球種
+// 試合と練習での指での操作。画面の左半分がスティック、右半分が球種
 export class TouchPad {
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;

@@ -30,7 +30,6 @@ export class Controls {
   stick: Point = { x: 0, z: 0 };
   private readonly pressed = new Set<string>();
   private slot: Slot | null = null;
-  private clicked = false;
   private press: Press | null = null;
   // 球種の選択に使われた押し方。深さの計算に使用
   private held: Press | null = null;
@@ -58,7 +57,6 @@ export class Controls {
     canvas.addEventListener('mousedown', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
       if (event.button !== 0 && event.button !== 2) return;
-      this.clicked = event.button === 0;
       const slot = ((event.button === 2 ? 1 : 0) + (event.shiftKey ? 2 : 0)) as Slot;
       this.choose(slot, `mouse${event.button}`);
     });
@@ -123,13 +121,6 @@ export class Controls {
   takeSlot(): Slot | null {
     const { slot } = this;
     this.slot = null;
-    this.clicked = false;
     return slot;
-  }
-
-  takeClick(): boolean {
-    const { clicked } = this;
-    this.takeSlot();
-    return clicked;
   }
 }
