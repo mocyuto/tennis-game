@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tennis-game",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // 合言葉や接続元を残さないための、ログの無効化
+  "observability": { "enabled": false },
+  // 接続を受け付けるページ
+  "vars": { "ORIGIN": "https://mocyuto.github.io" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // 接続元ごとの、1分間に部屋を作るか参加できる回数
+  "ratelimits": [{ "name": "ENTRIES", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }]
+}

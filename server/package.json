@@ -1,0 +1,16 @@
+{
+  "name": "tennis-game-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787 --var ORIGIN:http://localhost:5173",
+    "check": "wrangler types && tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "~4.172.1"
+  }
+}
