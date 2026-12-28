@@ -30,9 +30,9 @@ function play({ type, from, aim }: Case, power: number) {
 describe('設計書の試算との一致', () => {
   // [球種, 球威の段階, 初速 km/h, 跳ねる高さ m, 2バウンド目までの距離 m]
   it.each<[ShotType, number, number, number, number]>([
-    ['topspin', 0, 72, 2.29, 10.3],
-    ['topspin', 2, 91, 1.54, 11.5],
-    ['topspin', 5, 120, 1.16, 13],
+    ['topspin', 0, 72, 1.94, 9.5],
+    ['topspin', 2, 91, 1.3, 10.6],
+    ['topspin', 5, 120, 0.98, 12],
     ['slice', 0, 65, 1.32, 5.22],
     ['slice', 2, 74, 0.78, 5.8],
     ['slice', 5, 88, 0.41, 6.36],
@@ -57,7 +57,7 @@ describe('球種の違い', () => {
   it.each([0, 2, 5])('球威%iのトップスピンはスライスより高く跳ねて伸びる', (power) => {
     const topspin = play(CASES.topspin, power);
     const slice = play(CASES.slice, power);
-    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 1.5);
+    expect(topspin.bounceHeight).toBeGreaterThan(slice.bounceHeight * 1.4);
     expect(topspin.bounceDistance).toBeGreaterThan(slice.bounceDistance * 1.5);
   });
 

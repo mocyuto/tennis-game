@@ -335,7 +335,7 @@ describe('途中の球', () => {
         type: 'topspin',
         skills: { power: 2, control: 2 },
         position: { x: 0, y: 1.2, z: 2 },
-        aim: { x: ((i % 5) - 2) / 2, z: -4 },
+        aim: { x: ((i % 5) - 2) / 2, z: -5 },
         moving: 0,
         volley: true,
         secondServe: false,
