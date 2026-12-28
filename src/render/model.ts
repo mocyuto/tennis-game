@@ -1,11 +1,13 @@
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { toAnime } from './anime';
 import { Headwear } from './headwear';
 import { LOOK_PARTS, type Look } from './look';
 import { PaintedTexture, cloth, skin } from './paint';
-import { RACKET_CENTER_Y, createRacket } from './racket';
+import { createRacket } from './racket';
 import { toon, tube } from './shapes';
+import { Skirt } from './skirt';
 
 const HEAD_SCALE = 1.12;
 // 頭の骨から見た、ポニーテールの結び目
@@ -62,44 +64,33 @@ function fetchModel(kind: Kind): Promise<ArrayBuffer> {
   return file;
 }
 
-// 打点の計算に使う、ラケットを持つ腕の寸法 (m)
-export type ArmSize = {
-  // 上体が傾く中心と、そこから見た肩
-  chest: THREE.Vector3;
-  shoulder: THREE.Vector3;
-  upper: number;
-  // 肘からラケットの中心まで
-  lower: number;
-};
-
 // 読み込んだ1人分のモデル
 export class Model {
-  readonly hipHeight: number;
-  readonly legLength: number;
-  readonly hold = new THREE.Group();
-  readonly arm: ArmSize;
+  // 腰の関節の元の位置
+  readonly hips: THREE.Vector3;
   private readonly painted = new Map<Part, PaintedTexture>();
-  private readonly accents = toon('#ffffff');
-  private readonly headwear = new Headwear(this.accents);
-  private readonly hairTie = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0115, 10, 24), this.accents);
+  private readonly headwear: Headwear;
+  private readonly hairTie: THREE.Mesh;
+  private readonly skirt: Skirt;
 
   constructor(
     readonly kind: Kind,
     readonly vrm: VRM,
+    private readonly accents: THREE.MeshToonMaterial,
+    // 握る位置が原点
+    readonly racket: THREE.Group,
   ) {
+    this.headwear = new Headwear(accents);
+    this.hairTie = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0115, 10, 24), accents);
+    toAnime(vrm);
     vrm.scene.traverse((child) => {
       child.frustumCulled = false;
       if (child instanceof THREE.Mesh) for (const m of [child.material].flat()) this.preparePaint(m);
     });
     vrm.humanoid.getRawBoneNode('head')!.scale.setScalar(HEAD_SCALE);
-    this.hipHeight = this.bone('hips').position.y;
-    this.legLength = -this.bone('leftLowerLeg').position.y - this.bone('leftFoot').position.y;
-
-    const racket = createRacket(this.accents);
-    racket.rotation.z = Math.PI / 2;
-    racket.position.set(0.075, -0.026, 0);
-    this.hold.add(racket);
-    this.bone('rightHand').add(this.hold);
+    this.hips = this.bone('hips').position.clone();
+    this.skirt = new Skirt(vrm);
+    this.bone('rightHand').add(racket);
     const band = tube(this.accents, 0.031, 0.033, 0.055, 0.0275);
     const wrist = new THREE.Group();
     wrist.rotation.z = Math.PI / 2;
@@ -112,20 +103,16 @@ export class Model {
     this.hairTie.rotation.x = -0.5;
     head.add(this.headwear.object, this.hairTie);
     this.bone('head').add(head);
-
-    const at = (object: THREE.Object3D) => object.getWorldPosition(new THREE.Vector3());
-    const [chest, shoulder, elbow] = [at(this.bone('chest')), at(this.bone('rightUpperArm')), at(this.bone('rightLowerArm'))];
-    const center = racket.localToWorld(new THREE.Vector3(0, RACKET_CENTER_Y, 0));
-    this.arm = {
-      chest,
-      shoulder: shoulder.clone().sub(chest),
-      upper: shoulder.distanceTo(elbow),
-      lower: elbow.distanceTo(center),
-    };
   }
 
   bone(name: VRMHumanBoneName): THREE.Object3D {
     return this.vrm.humanoid.getNormalizedBoneNode(name)!;
+  }
+
+  // 姿勢を写し、髪と服を揺らす
+  update(seconds: number): void {
+    this.skirt.update(seconds);
+    this.vrm.update(seconds);
   }
 
   private preparePaint(material: PaintableMaterial): void {
@@ -168,9 +155,10 @@ export class Model {
 }
 
 export async function loadModel(kind: Kind): Promise<Model> {
-  const file = await fetchModel(kind);
+  const accents = toon('#ffffff');
+  const [file, racket] = await Promise.all([fetchModel(kind), createRacket(accents)]);
   const gltf = await loader.parseAsync(file, '');
-  return new Model(kind, gltf.userData.vrm as VRM);
+  return new Model(kind, gltf.userData.vrm as VRM, accents, racket);
 }
 
 // 相手がどちらでもすぐ出せるよう、先に取得

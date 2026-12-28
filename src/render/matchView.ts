@@ -5,29 +5,42 @@ import {
   REACH,
   SERVE_HEIGHT,
   endOf,
-  isForehand,
+  predictHit,
   predictLanding,
   timeOf,
   type MatchState,
 } from '../core/match';
 import { runRatio, type Point } from '../core/player';
-import type { Side } from '../core/score';
-import type { ShotType } from '../core/shots';
+import { other, type Side } from '../core/score';
 import { lerp, type Vec3 } from '../core/vec';
 import { TOUCH } from '../input/device';
-import { Character, type Motion, type Relative } from './character';
+import { Character, type Motion, type Relative, type Stroke } from './character';
 import type { Look } from './look';
 import type { CourtScene } from './scene';
 import { SHOT_COLORS } from './style';
 import { Trail } from './trail';
 
 const BALL_SCALE = 2.2;
-const PREPARE_DISTANCE = 11;
-const TOSS_SECONDS = 0.6;
+// 球が届くどれだけ前から体を横に向けるか (秒)
+const PREPARE_SECONDS = 0.95;
+// 打つと決まるまで、引いたまま待つ姿勢 (秒)
+const WAIT_SECONDS = 0.28;
+const STROKE_SECONDS = 0.7;
+// サーブの球が左手を離れてから、打つまでの秒数
+const TOSS_SECONDS = 0.42;
+const GRAVITY = 9.81;
 // 選手の左右の動きをカメラが追う割合。指での操作では、右下の球種に隠れない値
 const FOLLOW = TOUCH ? 0.7 : 0.45;
 
-type Hit = { type: ShotType; at: Relative };
+// 体の正面とみなし、打つ側を変えない幅 (m)
+const CENTER = 0.2;
+// 打つ直前の、フォアとバックを変えない時間
+const COMMIT_SECONDS = 0.15;
+// 振り終わりを切り上げて次の球に備える、打ってからと次の打点までの秒数
+const FOLLOW_SECONDS = 0.1;
+const HURRY_SECONDS = 0.3;
+
+type Hit = Pick<Stroke, 'type' | 'at' | 'side'>;
 
 // 選手の向きを基準にした球の位置
 function relativeTo(player: Point, end: 1 | -1, at: Vec3): Relative {
@@ -50,6 +63,10 @@ export class MatchView {
   private readonly playerShadows = [0, 1].map(() => disc(0.3, '#000000', 0.35, 0.014));
   private hits: [Hit | null, Hit | null] = [null, null];
   private winner: Side | null = null;
+  // 直前に向けていた側。1で右、-1で左
+  private readonly turned: [1 | -1 | 0, 1 | -1 | 0] = [0, 0];
+  // トスで球が手を離れた位置
+  private readonly release = new THREE.Vector3();
   private readonly ballShadow = disc(BALL_RADIUS * BALL_SCALE * 1.3, '#000000', 0.55, 0.018);
   private readonly bounceMark = disc(0.16, '#ffffff', 0.9, 0.016);
   // 相手の球の落下予測点
@@ -110,10 +127,8 @@ export class MatchView {
     for (const event of state.events) {
       if (event.kind === 'hit') {
         const { player, type, position } = event.hit;
-        this.hits[player] = {
-          type,
-          at: relativeTo(state.players[player].position, endOf(player), position),
-        };
+        const from = relativeTo(state.players[player].position, endOf(player), position);
+        this.hits[player] = { type, at: from, side: this.sideOf(player, from, 0) };
         this.trail.begin(position, SHOT_COLORS[type]);
         this.bounceMark.visible = false;
         const at = player === 1 && state.ball ? predictLanding(state.ball) : null;
@@ -160,7 +175,8 @@ export class MatchView {
     const character = this.characters[side];
     character.update(this.motionOf(state, side), seconds);
     character.object.position.setX(x).setZ(z);
-    this.playerShadows[side]!.position.set(x, 0.014, z);
+    const { ground } = character;
+    this.playerShadows[side]!.position.set(ground.x, 0.014, ground.z);
 
     if (side === 0) {
       this.reach.position.set(x, 0.015, z);
@@ -174,24 +190,55 @@ export class MatchView {
     const player = state.players[side];
     const end = endOf(side);
     const { ball, phase } = state;
-    const { lastHit } = player;
-    const hit = this.hits[side];
-
-    let prepare: Motion['prepare'] = null;
-    if (phase.name === 'rally' && ball && ball.hitter !== side && player.reserved) {
-      const { position } = player;
-      const distance = Math.hypot(ball.position.x - position.x, ball.position.z - position.z);
-      if (distance < PREPARE_DISTANCE) prepare = isForehand(position, ball.position, side) ? 1 : -1;
-    }
+    const serving = phase.name === 'serve' && state.server === side;
+    const against = state.players[other(side)].lastHit;
+    const seen = ball?.position ?? (serving ? this.ball.position : null);
     return {
       forward: -player.velocity.z * end,
       right: player.velocity.x * end,
-      prepare,
-      tossing: phase.name === 'serve' && phase.windup !== null && state.server === side,
-      ball: ball && relativeTo(player.position, end, ball.position),
-      hit: hit && lastHit && { ...hit, kind: lastHit.kind, age: timeOf(state) - lastHit.time },
+      ball: seen && relativeTo(player.position, end, seen),
+      stroke: this.strokeOf(state, side),
+      serving,
+      split: against && phase.name === 'rally' ? timeOf(state) - against.time : null,
       result: this.winner === null ? null : this.winner === side ? 'won' : 'lost',
     };
+  }
+
+  // 体の正面に来る球と打つ直前で、向きが左右に入れ替わるのを防止
+  private sideOf(player: Side, { right }: Relative, seconds: number): 1 | -1 {
+    const turned = this.turned[player];
+    const keep = seconds < COMMIT_SECONDS || Math.abs(right) < CENTER;
+    return turned !== 0 && keep ? turned : right >= 0 ? 1 : -1;
+  }
+
+  private strokeOf(state: MatchState, side: Side): Stroke | null {
+    const { phase } = state;
+    const { position, lastHit, reserved } = state.players[side];
+    const hit = this.hits[side];
+    const age = lastHit ? timeOf(state) - lastHit.time : Infinity;
+    const next = predictHit(state, side);
+    const hurried = next !== null && next.seconds < HURRY_SECONDS && age > FOLLOW_SECONDS;
+    if (hit && lastHit && age < STROKE_SECONDS && !hurried) {
+      this.turned[side] = 0;
+      return { ...hit, kind: lastHit.kind, time: age };
+    }
+
+    if (phase.name === 'serve' && phase.windup && state.server === side) {
+      const time = (state.tick - phase.windup.until) / STEPS_PER_SECOND;
+      const contact = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH * endOf(side) };
+      const at = relativeTo(position, endOf(side), contact);
+      return { kind: 'serve', type: phase.windup.type, at, side: 1, time };
+    }
+
+    if (!next || next.seconds > PREPARE_SECONDS) {
+      this.turned[side] = 0;
+      return null;
+    }
+    const at = relativeTo(position, endOf(side), next.position);
+    const facing = (this.turned[side] = this.sideOf(side, at, next.seconds));
+    const waiting = !(next.reachable && reserved) && next.seconds < WAIT_SECONDS;
+    const time = waiting ? -WAIT_SECONDS : -next.seconds;
+    return { kind: next.kind, type: reserved ?? 'topspin', at, side: facing, time, waiting };
   }
 
   private renderBall(previous: MatchState, state: MatchState, alpha: number): void {
@@ -211,16 +258,19 @@ export class MatchView {
     }
     if (phase.name !== 'serve') return null;
 
-    // サーブ前は手元、トス中は打点まで上昇
+    // サーブ前は左手の上。トスは、手を離れてから打点までの放物線
     const end = endOf(server);
     const { position } = state.players[server];
-    const palm = this.characters[server].palm;
-    const hand = palm ?? { x: position.x, y: 1.1, z: position.z - 0.4 * end };
-    if (!phase.windup) return hand;
-    const left = (phase.windup.until - state.tick) / STEPS_PER_SECOND / TOSS_SECONDS;
+    const { palm } = this.characters[server];
+    const left = phase.windup ? (phase.windup.until - state.tick) / STEPS_PER_SECOND : Infinity;
+    if (left > TOSS_SECONDS) {
+      return this.release.copy(palm ?? new THREE.Vector3(position.x, 1.1, position.z - 0.4 * end));
+    }
     const contact = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH * end };
-    const rise = 1 - Math.max(0, left) ** 2;
-    return { ...lerp(hand, contact, 1 - left), y: hand.y + (contact.y - hand.y) * rise };
+    const time = TOSS_SECONDS - Math.max(0, left);
+    const rise = (GRAVITY / 2) * time * (TOSS_SECONDS - time);
+    const at = lerp(this.release, contact, time / TOSS_SECONDS);
+    return { ...at, y: at.y + rise };
   }
 
   // 自分の後方上からの追従
