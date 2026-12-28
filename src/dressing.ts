@@ -12,20 +12,18 @@ export const STILL: Motion = {
   forward: 0,
   right: 0,
   ball: null,
-  prepare: null,
-  tossing: false,
-  hit: null,
+  stroke: null,
+  serving: false,
+  split: null,
   result: null,
 };
 
-const RIGHT_BALL: Relative = { right: 0.8, up: 0.9, forward: 0.5 };
-const LEFT_BALL: Relative = { right: -0.8, up: 0.9, forward: 0.5 };
+const RIGHT_BALL: Relative = { right: 0.78, up: 0.95, forward: 0.38 };
+const LEFT_BALL: Relative = { right: -0.58, up: 0.95, forward: 0.42 };
 
 const swing = (type: ShotType, at: Relative, kind: HitKind = 'stroke') => (time: number): Motion => ({
   ...STILL,
-  prepare: time < 0.7 && kind !== 'serve' ? (at.right >= 0 ? 1 : -1) : null,
-  tossing: time < 0.7 && kind === 'serve',
-  hit: time < 0.7 ? null : { type, kind, at, age: time - 0.7 },
+  stroke: { type, kind, at, side: at.right >= 0 ? 1 : -1, time: time - 0.7 },
 });
 
 // 順に見せる動き
@@ -33,7 +31,7 @@ const MOVES: ((time: number) => Motion)[] = [
   swing('topspin', RIGHT_BALL),
   swing('topspin', LEFT_BALL),
   swing('slice', LEFT_BALL),
-  swing('flatServe', { right: 0, up: 2.6, forward: 0.4 }, 'serve'),
+  swing('flatServe', { right: 0.06, up: 2.68, forward: 0.42 }, 'serve'),
   () => ({ ...STILL, right: 5 }),
   () => ({ ...STILL, result: 'won' }),
   () => ({ ...STILL, result: 'lost' }),

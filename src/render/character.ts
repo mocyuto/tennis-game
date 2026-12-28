@@ -1,13 +1,24 @@
 import * as THREE from 'three';
 import type { HitKind } from '../core/match';
 import type { ShotType } from '../core/shots';
-import { Body, HIP_HEIGHT, LEG_LENGTH, armOpen } from './body';
+import { Body } from './body';
 import type { Look } from './look';
+import { Pose, sampleStroke, type LoopName, type Moves, type StrokeName } from './moves';
 
 // 体の向きを基準にした位置 (m)
 export type Relative = { right: number; up: number; forward: number };
 
-type Hit = { kind: HitKind; type: ShotType; at: Relative; age: number };
+export type Stroke = {
+  kind: HitKind;
+  type: ShotType;
+  at: Relative;
+  // 1でフォアハンド側、-1でバックハンド側
+  side: 1 | -1;
+  // 打点からの秒数。負は打つ前
+  time: number;
+  // 打つと決まらず、引いたまま待つ間
+  waiting?: boolean;
+};
 
 export type Motion = {
   // 体の向きを基準にした速度 (m/s)
@@ -15,162 +26,75 @@ export type Motion = {
   right: number;
   // 目で追う球の位置
   ball: Relative | null;
-  // 構え。1で右側、-1で左側に球が来る
-  prepare: 1 | -1 | null;
-  tossing: boolean;
-  // 直近の打球。ageは打ってからの秒数
-  hit: Hit | null;
+  // これから打つか、打ったばかりの球
+  stroke: Stroke | null;
+  // サーブの前の立ち姿
+  serving: boolean;
+  // 相手が打ってからの秒数
+  split: number | null;
   result: 'won' | 'lost' | null;
 };
 
-const CONTACT_SECONDS = 0.07;
-const SWING_SECONDS = 0.5;
-const { degToRad: deg, radToDeg, clamp } = THREE.MathUtils;
+// 振り抜いた姿勢を保つ秒数。サーブは着地まで
+const FINISH_SECONDS = { stroke: 0.46, volley: 0.32, serve: 0.6 } satisfies Record<HitKind, number>;
+// 走り出すときに振り抜きを切り上げる秒数
+const CUT_SECONDS = 0.28;
+const SPLIT_SECONDS = 0.5;
+const WALK_FADE = 0.3;
+// サーブの振りで打つ高さの下限 (m)
+const SMASH_HEIGHT = 1.95;
+// 予測が揺れても振り方を変えない高さの幅 (m)
+const SMASH_MARGIN = 0.15;
+const SERVE_START = -0.6;
+const SMASH_START = -0.24;
+// 体ごと球へ寄る距離と、跳ぶ高さの上限 (m)
+const MAX_SHIFT = 0.6;
+const MAX_JUMP = 0.5;
+const MAX_TOUCH = 0.45;
+// 動き1周で進む距離 (m)
+const RUN_STRIDE = 2.3;
+const SHUFFLE_STRIDE = 0.95;
+const MAX_CADENCE = 3;
 
-// 角度は度。腕のpitchは0で真下、90で前、180で真上。yawは正で左
-type Pose = {
-  twist: number;
-  lean: number;
-  crouch: number;
-  hop: number;
-  armYaw: number;
-  armPitch: number;
-  elbow: number;
-  racket: number;
-  // ラケット面の向き。0で腕の正面、90で横
-  face: number;
-  offYaw: number;
-  offPitch: number;
-  offElbow: number;
-};
+const { clamp, smoothstep, lerp, euclideanModulo } = THREE.MathUtils;
+// 時刻0で1になり、前後で0へ下がる強さ
+const near = (time: number, width: number) => Math.exp(-((time / width) ** 2));
+const follow = (rate: number, seconds: number) => 1 - Math.exp(-seconds * rate);
+const toVector = ({ right, up, forward }: Relative) => new THREE.Vector3(right, up, -forward);
 
-const READY: Pose = {
-  twist: 0, lean: 12, crouch: 0.05, hop: 0,
-  armYaw: -28, armPitch: 32, elbow: 62, racket: 30, face: 90,
-  offYaw: 5, offPitch: 35, offElbow: 65,
-};
-const FOREHAND_BACK: Pose = {
-  twist: -55, lean: 6, crouch: 0.07, hop: 0,
-  armYaw: -75, armPitch: 72, elbow: 35, racket: 45, face: 90,
-  offYaw: -45, offPitch: 85, offElbow: 15,
-};
-const BACKHAND_BACK: Pose = {
-  twist: 60, lean: 8, crouch: 0.07, hop: 0,
-  armYaw: 40, armPitch: 58, elbow: 40, racket: 40, face: 90,
-  offYaw: 35, offPitch: 55, offElbow: 50,
-};
-const TOSS: Pose = {
-  twist: -35, lean: -14, crouch: 0.08, hop: 0,
-  armYaw: -65, armPitch: 118, elbow: 95, racket: 35, face: 0,
-  offYaw: 10, offPitch: 172, offElbow: 0,
-};
-const SERVE_CONTACT: Pose = {
-  twist: 12, lean: 10, crouch: -0.02, hop: 0.52,
-  armYaw: -8, armPitch: 174, elbow: 0, racket: 0, face: 0,
-  offYaw: 0, offPitch: 50, offElbow: 80,
-};
-const SERVE_FINISH: Pose = {
-  twist: 50, lean: 34, crouch: 0.05, hop: 0,
-  armYaw: 45, armPitch: 35, elbow: 15, racket: 0, face: 40,
-  offYaw: 0, offPitch: 20, offElbow: 70,
-};
-const WON: Pose = {
-  twist: 0, lean: -8, crouch: 0, hop: 0,
-  armYaw: -65, armPitch: 118, elbow: 58, racket: 8, face: 0,
-  offYaw: 70, offPitch: 66, offElbow: 118,
-};
-const LOST: Pose = {
-  twist: 0, lean: 24, crouch: 0.03, hop: 0,
-  armYaw: -5, armPitch: 2, elbow: 5, racket: 0, face: 90,
-  offYaw: 5, offPitch: 0, offElbow: 5,
-};
-
-// 球のある方向へ腕を伸ばす打点の姿勢。近い球では肘を曲げてラケットの中心を合わせる
-function contactPose({ right, up, forward }: Relative, body: Body): Pose {
-  const side = right >= 0 ? 1 : -1;
-  const [twist, lean] = [side * -12, 10];
-  const crouch = up < 0.6 ? 0.12 : 0.03;
-  const hop = up > 2.1 ? 0.16 : 0;
-  const pose: Pose = {
-    twist, lean, crouch, hop,
-    armYaw: 0, armPitch: 60, elbow: 0, racket: 0,
-    // 高い打点ほど正面に向ける面
-    face: up > 1.6 ? 20 : 90,
-    offYaw: side < 0 ? 40 : 0, offPitch: side < 0 ? 70 : 45, offElbow: side < 0 ? 15 : 70,
-  };
-  if (!body.arm) return pose;
-
-  // 上体の向きから見た、肩から球への向き
-  const { chest, shoulder, upper, lower } = body.arm;
-  const torso = new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(-lean), deg(twist), 0, 'YXZ'));
-  const toBall = new THREE.Vector3(right, up - hop + body.drop(crouch), -forward)
-    .sub(chest)
-    .applyQuaternion(torso.invert())
-    .sub(shoulder);
-  const distance = toBall.length() || 1;
-  const cos = (distance ** 2 - upper ** 2 - lower ** 2) / (2 * upper * lower);
-  const elbow = Math.acos(clamp(cos, -0.5, 1));
-  const lead = Math.atan2(lower * Math.sin(elbow), upper + lower * Math.cos(elbow));
-  pose.elbow = radToDeg(elbow);
-  // 脇の開きは腕の上げ方で変わるため、繰り返しで合わせる
-  for (let i = 0; i < 3; i++) {
-    const to = toBall.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), -armOpen(deg(pose.armPitch)));
-    const yaw = radToDeg(Math.atan2(-to.x, Math.max(0.05, -to.z)));
-    pose.armYaw = side * -clamp(side * -yaw, 0, 100);
-    pose.armPitch = clamp(radToDeg(Math.acos(clamp(-to.y / distance, -1, 1)) - lead), -40, 172);
-  }
-  return pose;
+function strokeName({ kind, type, side: facing }: Stroke): StrokeName {
+  const side = facing > 0 ? 'forehand' : 'backhand';
+  if (type === 'lob') return `${side}Lob`;
+  if (kind === 'volley') return `${side}Volley`;
+  return type === 'slice' || type === 'drop' ? `${side}Slice` : side;
 }
 
-// 球種ごとの振り抜き。sideは1でフォアハンド、-1でバックハンド
-function finishPose({ type, kind, at }: Hit, body: Body): Pose {
-  const side = at.right >= 0 ? 1 : -1;
-  const base: Pose = { ...READY, lean: 8, crouch: 0.02, offYaw: 20 * side, offPitch: 45 };
-  if (kind === 'volley') {
-    return { ...base, twist: side * 6, armYaw: side * -25, armPitch: 85, elbow: 12, racket: 25 };
-  }
-  switch (type) {
-    case 'slice':
-      return {
-        ...base,
-        twist: side * 22, lean: 18, crouch: 0.09,
-        armYaw: side * 5, armPitch: Math.min(62, contactPose(at, body).armPitch - 5), elbow: 5, racket: 20, face: 60,
-      };
-    case 'lob':
-      return { ...base, twist: side * 15, lean: -4, armYaw: side * 5, armPitch: 160, elbow: 12, racket: 0 };
-    case 'drop':
-      return { ...base, twist: side * 5, crouch: 0.08, armYaw: side * -20, armPitch: 65, elbow: 25, racket: 45 };
-    case 'flat':
-      return { ...base, twist: side * 55, lean: 20, armYaw: side * 50, armPitch: 80, elbow: 35, racket: 15 };
-    default:
-      return { ...base, twist: side * 48, armYaw: side * 62, armPitch: 128, elbow: 75, racket: 10 };
-  }
-}
-
-function poseFor({ prepare, tossing, hit, result }: Motion, body: Body): Pose {
-  if (hit && hit.age < SWING_SECONDS) {
-    const contact = hit.age < CONTACT_SECONDS;
-    if (hit.kind === 'serve') return contact ? SERVE_CONTACT : SERVE_FINISH;
-    return contact ? contactPose(hit.at, body) : finishPose(hit, body);
-  }
-  if (result) return result === 'won' ? WON : LOST;
-  if (tossing) return TOSS;
-  if (prepare) return prepare === 1 ? FOREHAND_BACK : BACKHAND_BACK;
-  return READY;
-}
+type Action = {
+  key: string;
+  // 前の動きから移る秒数
+  fade: number;
+  pose: (target: Pose, moves: Moves, time: number) => Pose;
+  time: number;
+};
 
 // 見た目の組み合わせと動きを持つ、右利きの人物。-zが正面
 export class Character {
   private readonly body = new Body();
   readonly object = this.body.object;
-  private pose: Pose = { ...READY };
-  private stride = 0;
+  private readonly pose = new Pose();
+  // 動きが切り替わったときの姿勢
+  private readonly from = new Pose();
+  private key: string | null = null;
+  private played = 0;
+  private changed = 0;
+  private fromJump = 0;
   private time = Math.random() * 10;
+  // 走り方ごとの割合
+  private readonly gait: [LoopName, number][] = [['run', 0], ['back', 0], ['shuffleRight', 0], ['shuffleLeft', 0]]; // prettier-ignore
+  private step = 0;
   private heading = 0;
   private run = 0;
-  private armSwing = 0;
-  private cheering = 0;
-  private cheerSize = 0;
+  private readonly shift = new THREE.Vector3();
   private gaze = { yaw: 0, pitch: 0 };
 
   setLook(look: Look): void {
@@ -181,97 +105,138 @@ export class Character {
     return this.body.palm;
   }
 
-  update(current: Motion, seconds: number): void {
-    this.time += seconds;
-    const swinging = current.hit !== null && current.hit.age < SWING_SECONDS;
-    // 喜びと落ち込みは振り終わってから
-    const motion = swinging ? { ...current, result: null } : current;
-    const size = motion.result === 'won' ? 1 : 0;
-    this.cheerSize += (size - this.cheerSize) * (1 - Math.exp(-seconds * 12));
-    this.cheering = this.cheerSize > 0.01 ? this.cheering + seconds : 0;
-    const contact = swinging && motion.hit!.age < CONTACT_SECONDS;
-    const target = poseFor(motion, this.body);
-    const blend = 1 - Math.exp(-seconds * (contact ? 55 : swinging ? 17 : 11));
-    for (const key of Object.keys(target) as (keyof Pose)[]) {
-      this.pose[key] += (target[key] - this.pose[key]) * blend;
-    }
+  // 打つときに球へ寄った分を含む、体の真下の位置
+  get ground(): THREE.Vector3 {
+    return this.object.localToWorld(this.shift.clone().setY(0));
+  }
 
-    const speed = Math.hypot(motion.forward, motion.right);
-    this.run += (Math.min(1, speed / 5) - this.run) * (1 - Math.exp(-seconds * 14));
-    const { run } = this;
-    this.stride += seconds * (4 + speed * 2.3) * Math.min(1, speed);
-    this.moveUpperBody(motion, swinging, seconds);
-    this.moveLegs(motion, run, seconds);
+  update(motion: Motion, seconds: number): void {
+    const { moves } = this.body;
+    if (!moves) return;
+    this.time += seconds;
+    const stroke = this.activeStroke(motion);
+    const walk = this.walk(moves, motion, seconds);
+    const action = this.choose(motion, stroke);
+    const target = action ? action.pose(new Pose(), moves, action.time).blend(walk, this.run, 'legs') : walk;
+    const key = action?.key ?? 'walk';
+    // 同じ振りが続くときは、時刻が戻ったところで次の振りに移る
+    const time = action?.time ?? 0;
+    if (key !== this.key || time < this.played - 0.1) {
+      this.from.copy(this.key === null ? target : this.pose);
+      this.fromJump = this.shift.y;
+      this.key = key;
+      this.changed = this.time;
+    }
+    this.played = time;
+    const mixed = smoothstep(this.time - this.changed, 0, action?.fade ?? WALK_FADE);
+    this.pose.copy(this.from).blend(target, mixed);
+    const touch = this.approach(moves, stroke, action, mixed, seconds);
     this.lookAtBall(motion, seconds);
 
-    const mood = swinging ? 'effort' : motion.result === 'won' ? 'happy' : motion.result === 'lost' ? 'sad' : 'normal';
-    this.body.update(mood, seconds);
+    const swinging = stroke !== null && stroke.time > -0.1;
+    const { result } = motion;
+    const mood = swinging ? 'effort' : result === 'won' ? 'happy' : result === 'lost' ? 'sad' : 'normal';
+    this.body.update({ pose: this.pose, gaze: this.gaze, shift: this.shift, touch }, mood, seconds);
   }
 
-  private moveUpperBody(motion: Motion, swinging: boolean, seconds: number): void {
-    const { pose, body } = this;
-    // 走るときの腕振り。構えと打球の間は止める
-    const free = !swinging && !motion.prepare && !motion.tossing;
-    this.armSwing += ((free ? this.run : 0) - this.armSwing) * (1 - Math.exp(-seconds * 14));
-    const pump = Math.sin(this.stride) * 22 * this.armSwing;
-    const open = 0.3 * this.armSwing;
-    body.torso.rotation.set(
-      deg(-pose.lean) - clamp(motion.forward, -4, 4) * 0.03,
-      deg(pose.twist),
-      -motion.right * 0.025,
-    );
-    body.racketArm.shoulder.rotation.set(deg(pose.armPitch - pump), deg(pose.armYaw), open);
-    body.racketArm.elbow.rotation.x = deg(pose.elbow);
-    body.wrist.rotation.x = deg(pose.racket);
-    body.racket.rotation.y = deg(pose.face);
-    body.offArm.shoulder.rotation.set(deg(pose.offPitch + pump), deg(pose.offYaw), -open);
-    body.offArm.elbow.rotation.x = deg(pose.offElbow);
+  // 振り終わったか、走り出した後はnull
+  private activeStroke({ stroke, forward, right }: Motion): Stroke | null {
+    if (!stroke) return null;
+    const running = Math.hypot(forward, right) > 2 && stroke.kind !== 'serve';
+    return stroke.time < (running ? CUT_SECONDS : FINISH_SECONDS[stroke.kind]) ? stroke : null;
   }
 
-  private moveLegs(motion: Motion, run: number, seconds: number): void {
-    const { body, pose } = this;
-    // 脚は進む方向へ向け、後ろへ下がるときは前を向いたまま逆に振る
-    const backward = motion.forward < -0.5 ? -1 : 1;
-    const heading = run > 0.05 ? Math.atan2(-motion.right * backward, Math.abs(motion.forward)) : 0;
-    this.heading += (clamp(heading, -1.2, 1.2) * run - this.heading) * (1 - Math.exp(-seconds * 12));
-    body.lower.rotation.y = this.heading + deg(pose.twist) * 0.25;
+  private choose({ serving, split, result, forward, right }: Motion, stroke: Stroke | null): Action | null {
+    if (stroke) {
+      const { kind, at, time } = stroke;
+      // 待つ間は別の動きとし、振り出しで姿勢が飛ぶのを防止
+      const suffix = stroke.waiting ? ':wait' : '';
+      // 振り始めが遅れたときは、打点に間に合う速さで移る
+      const fade = time < 0 ? clamp(-time * 0.8, 0.05, 0.24) : 0.05;
+      if (kind === 'serve') return { key: 'serve', fade, time, pose: (p, m, t) => p.sample(m, 'serve', t) };
+      if (at.up > SMASH_HEIGHT - (this.key?.startsWith('smash') ? SMASH_MARGIN : 0)) {
+        return { key: `smash${suffix}`, fade, time: Math.max(time, SMASH_START), pose: (p, m, t) => p.sample(m, 'serve', t) };
+      }
+      const name = strokeName(stroke);
+      return { key: name + suffix, fade, time, pose: (p, m, t) => sampleStroke(p, m, name, at.up, t) };
+    }
+    // 喜びと落ち込みは振り終わってから
+    if (result) {
+      const time = this.key === result ? this.time - this.changed : 0;
+      return { key: result, fade: 0.3, time, pose: (p, m, t) => p.sample(m, result, t) };
+    }
+    if (serving) return { key: 'serve', fade: 0.3, time: SERVE_START, pose: (p, m, t) => p.sample(m, 'serve', t) };
+    if (split !== null && split < SPLIT_SECONDS && Math.hypot(forward, right) < 1.5) {
+      return { key: 'split', fade: 0.08, time: split, pose: (p, m, t) => p.sample(m, 'split', t) };
+    }
+    return null;
+  }
 
-    const cheer = Math.abs(Math.sin(this.cheering * 7)) * 0.14 * this.cheerSize;
-    // 待つ間の小刻みな弾みと、走るときの上下
-    const idle = (1 - run) * (motion.result ? 0 : 0.012 * (1 + Math.sin(this.time * 9)));
-    const bob = Math.abs(Math.cos(this.stride)) * 0.05 * run;
-    const drop = clamp(pose.crouch + idle, 0, 0.16);
-    body.pelvis.position.y = HIP_HEIGHT - drop + bob;
-    this.object.position.y = pose.hop + cheer;
+  // 構えと足運び
+  private walk(moves: Moves, { forward, right }: Motion, seconds: number): Pose {
+    const speed = Math.hypot(forward, right);
+    const angle = Math.atan2(right, forward);
+    const backward = Math.abs(angle) > 2;
+    // 遅い横移動は前を向いたままの送り足、速ければ体を向けて走る
+    const side = Math.abs(Math.sin(angle)) * (1 - smoothstep(speed, 2.2, 4));
+    const moving = smoothstep(speed, 0.2, 1.6);
+    const goals: Partial<Record<LoopName, number>> = {
+      [backward ? 'back' : 'run']: 1 - side,
+      [right > 0 ? 'shuffleRight' : 'shuffleLeft']: side,
+    };
+    const blend = follow(14, seconds);
+    for (const gait of this.gait) gait[1] += ((goals[gait[0]] ?? 0) * moving - gait[1]) * blend;
+    this.run += (smoothstep(speed, 0.8, 3) - this.run) * blend;
+    const turn = backward ? angle - Math.sign(angle) * Math.PI : angle;
+    this.heading += (clamp(turn, -1.5, 1.5) * (1 - side) * moving - this.heading) * follow(12, seconds);
+    this.step += seconds * Math.min(MAX_CADENCE, speed / lerp(RUN_STRIDE, SHUFFLE_STRIDE, side));
+    this.step = euclideanModulo(this.step, 1);
 
-    const bend = Math.acos(clamp((LEG_LENGTH - drop) / LEG_LENGTH, 0, 1));
-    body.legs.forEach(({ hip, knee, ankle }, i) => {
-      const side = i === 0 ? 1 : -1;
-      const phase = this.stride + i * Math.PI;
-      const swing = Math.sin(phase) * 0.85 * run * backward;
-      const lift = Math.max(0, Math.cos(phase)) * 1.25 * run;
-      const spread = 0.13 * (1 - run);
-      hip.rotation.set(bend + swing + lift * 0.35, 0, side * spread);
-      knee.rotation.x = -2 * bend - lift;
-      ankle.rotation.set(bend - swing * 0.4 + lift * 0.3, 0, -side * spread);
-    });
+    const pose = new Pose().sample(moves, 'ready', this.time);
+    let total = Math.max(0.001, 1 - this.gait.reduce((sum, [, weight]) => sum + weight, 0));
+    for (const [name, weight] of this.gait) {
+      if (weight < 0.001) continue;
+      total += weight;
+      pose.blend(new Pose().sample(moves, name, this.step), weight / total);
+    }
+    return pose.twist(-this.heading, -this.heading * 0.45);
+  }
+
+  // 打点に合わせて体を寄せる。戻り値は、残りを腕で合わせる量
+  private approach(
+    moves: Moves,
+    stroke: Stroke | null,
+    action: Action | null,
+    mixed: number,
+    seconds: number,
+  ): THREE.Vector3 {
+    const touch = new THREE.Vector3();
+    const wanted = new THREE.Vector3();
+    let jump = 0;
+    if (stroke && action) {
+      const { time } = stroke;
+      const contact = this.body.racketCenter(action.pose(new Pose(), moves, 0).blend(this.pose, this.run, 'legs'));
+      touch.copy(toVector(stroke.at)).sub(contact);
+      jump = clamp(touch.y, 0, MAX_JUMP) * near(time, 0.17);
+      wanted.set(touch.x, 0, touch.z).clampLength(0, MAX_SHIFT);
+      wanted.multiplyScalar(time < 0 ? 1 - smoothstep(-time, 0.05, 0.45) : 1 - smoothstep(time, 0.15, 0.6));
+    }
+    this.shift.setY(0).lerp(wanted, follow(22, seconds)).setY(lerp(this.fromJump, jump, mixed));
+    if (!stroke) return touch;
+    return touch.sub(this.shift).clampLength(0, MAX_TOUCH).multiplyScalar(near(stroke.time, 0.08) * mixed);
   }
 
   private lookAtBall({ ball, result }: Motion, seconds: number): void {
-    const follow = 1 - Math.exp(-seconds * 14);
+    const amount = follow(14, seconds);
     const flat = ball ? Math.hypot(ball.right, ball.forward) : 1;
-    const { twist, lean } = this.pose;
     let yaw = ball && flat > 0.3 ? Math.atan2(-ball.right, ball.forward) : 0;
-    let pitch = ball ? Math.atan2(ball.up - 1.2, Math.max(1, flat)) : 0;
-    if (result) [yaw, pitch] = [0, result === 'lost' ? -0.8 : 0];
-    this.gaze.yaw += (clamp(yaw, -1.2, 1.2) - this.gaze.yaw) * follow;
-    this.gaze.pitch += (clamp(pitch, result ? -0.8 : -0.5, 0.7) - this.gaze.pitch) * follow;
-
-    // 体のひねりと前傾の打ち消し
-    this.body.head.rotation.set(
-      this.gaze.pitch + deg(lean) * 0.9,
-      this.gaze.yaw - deg(twist),
-      0,
-    );
+    let pitch = ball ? Math.atan2(ball.up - 1.4, Math.max(1, flat)) : 0;
+    if (result) [yaw, pitch] = [0, result === 'lost' ? -0.6 : 0.05];
+    // 首が回る範囲
+    const chest = this.pose.turn('upperChest', new THREE.Quaternion());
+    const front = new THREE.Vector3(0, 0, -1).applyQuaternion(chest);
+    const facing = Math.atan2(-front.x, -front.z);
+    this.gaze.yaw += (clamp(yaw, facing - 1.25, facing + 1.25) - this.gaze.yaw) * amount;
+    this.gaze.pitch += (clamp(pitch, -0.6, 0.7) - this.gaze.pitch) * amount;
   }
 }

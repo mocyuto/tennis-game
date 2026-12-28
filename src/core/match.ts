@@ -30,6 +30,9 @@ const PAUSE_AFTER_FAULT = 1.3;
 const PAUSE_AFTER_POINT = 2;
 // 着地点の計算を打ち切る秒数
 const LONGEST_FLIGHT = 10;
+// 打点の予測を打ち切る秒数と、走り続けるとみなす秒数
+const LONGEST_PREDICTION = 3;
+const RUN_ON = 0.2;
 
 export type PlayerInput = { move: Point; aim: AimPoint; shot: ShotType | null };
 
@@ -252,13 +255,19 @@ export function predictLanding(ball: MatchBall): Vec3 | null {
   return null;
 }
 
-const distanceTo = (ball: MatchBall, player: Player) =>
+const distanceTo = (ball: MatchBall, player: Pick<Player, 'position'>) =>
   Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z);
 
 // 体に最も近づいた瞬間を打点とする判定
-function canHit(ball: MatchBall, next: MatchBall, player: Player, end: 1 | -1): boolean {
+function canHit(
+  ball: MatchBall,
+  next: MatchBall,
+  player: Pick<Player, 'position'>,
+  end: 1 | -1,
+  reach = REACH,
+): boolean {
   if (next.touchedNet || ball.position.z * end < MIN_CONTACT_DEPTH) return false;
-  if (distanceTo(ball, player) > REACH || ball.position.y > MAX_CONTACT_HEIGHT) return false;
+  if (distanceTo(ball, player) > reach || ball.position.y > MAX_CONTACT_HEIGHT) return false;
   const aboutToBounce = ball.velocity.y < 0 && ball.position.y < LOW_BALL;
   if (ball.bounces === 0) {
     // サーブはバウンド前に打てない。足元に落ちる球はバウンドを待つ
@@ -267,6 +276,38 @@ function canHit(ball: MatchBall, next: MatchBall, player: Player, end: 1 | -1): 
     return true;
   }
   return distanceTo(next, player) >= distanceTo(ball, player);
+}
+
+export type Prediction = {
+  // 打つまでの秒数
+  seconds: number;
+  position: Vec3;
+  kind: HitKind;
+  // 球が届く範囲か
+  reachable: boolean;
+};
+
+// 今の動きのまま進んだときに、sideの選手へ来る球の打点。来なければnull
+export function predictHit(state: MatchState, side: Side): Prediction | null {
+  if (state.phase.name !== 'rally' || !state.ball || state.ball.hitter === side) return null;
+  const { position, velocity } = state.players[side];
+  let { ball } = state;
+  for (let i = 0; i < LONGEST_PREDICTION * STEPS_PER_SECOND; i++) {
+    const next = moveBall(ball);
+    if (next.touchedNet || next.bounces > 1) return null;
+    // 走っていても、すぐに止まれるものとして計算
+    const run = Math.min(i / STEPS_PER_SECOND, RUN_ON);
+    const player = { position: { x: position.x + velocity.x * run, z: position.z + velocity.z * run } };
+    if (canHit(ball, next, player, endOf(side), Infinity)) {
+      const reachable = distanceTo(ball, player) <= REACH;
+      // 通り過ぎた球
+      if (i === 0 && !reachable) return null;
+      const kind = ball.bounces === 0 ? 'volley' : 'stroke';
+      return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, reachable };
+    }
+    ball = next;
+  }
+  return null;
 }
 
 function isIn(state: MatchState, ball: MatchBall): boolean {

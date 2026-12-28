@@ -9,6 +9,7 @@ import {
   createMatch,
   hitSkills,
   isForehand,
+  predictHit,
   predictLanding,
   step,
   type MatchEvent,
@@ -161,6 +162,27 @@ describe('返球', () => {
       (s) => paused(s) || s.shots === 3,
     );
     expect(state.players[0].lastHit?.kind).toBe('volley');
+  });
+
+  it('止まっていれば、先読みした打点と時刻で打つ', () => {
+    const start = createMatch([5, 5]);
+    start.players[1].position = { x: -3.3, z: -HALF_LENGTH - 1 };
+    const back = { ...IDLE, shot: 'topspin' as const, aim: { x: 0, z: 8 } };
+    const served = run(start, () => [SERVE, back], PERFECT, (s) => s.shots === 1).state;
+    expect(predictHit(start, 1)).toBeNull();
+    expect(predictHit(served, 0)).toBeNull();
+    const predicted = predictHit(served, 1)!;
+    const { state, events } = run(served, () => [IDLE, back], PERFECT, (s) => s.shots === 2);
+    const hit = events.find((e) => e.kind === 'hit')!.hit;
+    expect(predicted).toMatchObject({ kind: 'stroke', reachable: true, position: hit.position });
+    expect(predicted.seconds).toBeCloseTo((state.tick - served.tick) / 120, 1);
+  });
+
+  it('届かない位置なら、先読みは届かない印が付く', () => {
+    const start = createMatch([5, 5]);
+    start.players[1].position = { x: 4, z: -HALF_LENGTH - 1 };
+    const { state } = run(start, () => [SERVE, IDLE], PERFECT, (s) => s.shots === 1);
+    expect(predictHit(state, 1)).toMatchObject({ reachable: false });
   });
 });
 

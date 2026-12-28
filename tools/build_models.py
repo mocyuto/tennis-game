@@ -209,6 +209,14 @@ def hide_shoulders(shape):
     faces[:] = [i for t in triangles if not hidden.issuperset(t) for i in t]
 
 
+# 腰を曲げるとスカートから突き抜ける、腰まわりの肌を外す
+def hide_hips(shape):
+    faces = shape.faces_of("SKIN")
+    hidden = {i for i in set(faces) if 0.81 < shape.points[i][1] < 1.02}
+    triangles = [faces[i : i + 3] for i in range(0, len(faces), 3)]
+    faces[:] = [i for t in triangles if not hidden.issuperset(t) for i in t]
+
+
 # 革靴を同じ大きさのスニーカーに差し替え。uは0がかかと、1がつま先
 def shape_sneakers(shape, foot_joints):
     faces = shape.faces_of("Shoes")
@@ -430,7 +438,7 @@ def paint_socks(top):
 
 # 素肌に、スカートや短パンの下のインナーを足す
 def paint_skin(male, width):
-    inner = 0.565 if male else 0.53
+    inner = 0.565 if male else 0.6
     white, bottom = 0, 255
 
     def paint(u, v, pixel, _light, pixels):
@@ -625,6 +633,8 @@ def add_body(builder, base, male):
         shape.drop(key)
     (shape_shorts if male else shape_skirt)(shape)
     hide_shoulders(shape)
+    if not male:
+        hide_hips(shape)
     # 男は短い靴下、女は膝上まで
     sock_top = 0.925 if male else 0.668
     shape_socks(shape, sock_top)
