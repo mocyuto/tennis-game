@@ -40,7 +40,7 @@ const COMMIT_SECONDS = 0.15;
 const FOLLOW_SECONDS = 0.1;
 const HURRY_SECONDS = 0.3;
 
-type Hit = Pick<Stroke, 'type' | 'at' | 'side'>;
+type Hit = Pick<Stroke, 'type' | 'at' | 'side'> & { shot: number };
 
 // 選手の向きを基準にした球の位置
 function relativeTo(player: Point, end: 1 | -1, at: Vec3): Relative {
@@ -124,11 +124,10 @@ export class MatchView {
 
   // 1ステップごとの弾道と着地点の記録
   record(state: MatchState): void {
+    this.recordSwing(state);
     for (const event of state.events) {
       if (event.kind === 'hit') {
         const { player, type, position } = event.hit;
-        const from = relativeTo(state.players[player].position, endOf(player), position);
-        this.hits[player] = { type, at: from, side: this.sideOf(player, from, 0) };
         this.trail.begin(position, SHOT_COLORS[type]);
         this.bounceMark.visible = false;
         const at = player === 1 && state.ball ? predictLanding(state.ball) : null;
@@ -144,9 +143,25 @@ export class MatchView {
         this.bounceMark.visible = true;
       }
     }
-    for (const event of state.events) if (event.kind === 'point') this.winner = event.winner;
+    for (const event of state.events) if (event.kind === 'point') this.celebrate(event.winner);
     if (!state.ball) this.reset();
     else if (state.ball.bounces < 4) this.trail.add(state.ball.position);
+  }
+
+  // 打球ごとに1度だけの、振る向きの決定。友だちとの対戦では、打球の結果より先に表示
+  private recordSwing({ ball, players }: MatchState): void {
+    if (!ball || this.hits[ball.hitter]?.shot === ball.shot) return;
+    const { hitter, type, shot } = ball;
+    const at = relativeTo(players[hitter].position, endOf(hitter), ball.position);
+    this.hits[hitter] = { type, at, side: this.sideOf(hitter, at, 0), shot };
+  }
+
+  celebrate(winner: Side): void {
+    this.winner = winner;
+  }
+
+  clearTrail(): void {
+    this.trail.clear();
   }
 
   // stepの間を補間した描画。alphaは次のstepまでの割合

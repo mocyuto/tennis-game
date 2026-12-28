@@ -8,6 +8,7 @@ import {
   MAX_STAGE,
   NEW_SKILLS,
   addShotPoints,
+  evenSkills,
   isUnlocked,
   pointsLeft,
   raiseSkill,
@@ -23,6 +24,17 @@ const raise = (level: number, ...choices: SkillChoice[]) =>
   choices.reduce<Skills>((skills, choice) => raiseSkill(level, skills, choice), NEW_SKILLS);
 
 describe('振り分け', () => {
+  it('友だちとの対戦では、球種を先に覚え、残りを均等に振り分ける', () => {
+    expect(evenSkills(1)).toEqual(NEW_SKILLS);
+    for (let level = 1; level <= MAX_LEVEL; level++) {
+      const skills = evenSkills(level);
+      const stages = ABILITIES.map((ability) => skills[ability]);
+      expect(pointsLeft(level, skills)).toBe(0);
+      expect(Math.max(...stages) - Math.min(...stages)).toBeLessThanOrEqual(1);
+      if (Math.max(...stages) > 0) expect(skills.shots).toEqual(LEARNABLE_SHOTS);
+    }
+  });
+
   it('1レベル上がるごとに2ポイント使える', () => {
     expect(pointsLeft(1, NEW_SKILLS)).toBe(0);
     expect(raise(1, 'speed')).toEqual(NEW_SKILLS);

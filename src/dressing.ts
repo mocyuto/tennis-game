@@ -26,6 +26,9 @@ const swing = (type: ShotType, at: Relative, kind: HitKind = 'stroke') => (time:
   stroke: { type, kind, at, side: at.right >= 0 ? 1 : -1, time: time - 0.7 },
 });
 
+// 対戦待ちの素振り
+export const PRACTICE_SWING = swing('topspin', RIGHT_BALL);
+
 // 順に見せる動き
 const MOVES: ((time: number) => Motion)[] = [
   swing('topspin', RIGHT_BALL),
@@ -36,7 +39,7 @@ const MOVES: ((time: number) => Motion)[] = [
   () => ({ ...STILL, result: 'won' }),
   () => ({ ...STILL, result: 'lost' }),
 ];
-const MOVE_SECONDS = 1.7;
+export const MOVE_SECONDS = 1.7;
 
 // キャラクターを選ぶ画面
 export class Dressing {
