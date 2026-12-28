@@ -30,6 +30,10 @@ const TOUCHES = `
   <dt>コース</dt><dd>球種を押したまま、指を左右にずらす</dd>
   <dt>深さ</dt><dd>短く押すと浅く、長く押すほど深い</dd>`;
 
+// 1文字ずつ傾けた見出し
+export const titleHtml = (text: string): string =>
+  `<h1 class="title" aria-label="${text}">${[...text].map((c) => `<span aria-hidden="true">${c}</span>`).join('')}</h1>`;
+
 function levelBar({ level, xp }: Progress): string {
   const max = level >= MAX_LEVEL;
   const need = xpToNext(level);
@@ -90,7 +94,7 @@ export class Menu {
   showStart(progress: Progress): void {
     const { level } = progress;
     this.open(`
-      <h1 class="title" aria-label="${TITLE}">${[...TITLE].map((c) => `<span aria-hidden="true">${c}</span>`).join('')}</h1>
+      ${titleHtml(TITLE)}
       <div class="panels">
         <section>
           ${levelBar(progress)}

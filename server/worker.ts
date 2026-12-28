@@ -5,12 +5,11 @@ import {
   CODE,
   CODE_LETTERS,
   MAX_MESSAGES,
+  WAIT_MS,
   parseClientMessage,
   type ServerMessage,
 } from '../src/net/protocol';
 
-// 相手を待つ時間
-const WAIT_MS = 5 * 60_000;
 const COUNT_MS = 10_000;
 
 const newCode = () =>

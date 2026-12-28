@@ -1,5 +1,5 @@
-import { STILL } from './dressing';
-import { Character } from './render/character';
+import { MOVE_SECONDS, PRACTICE_SWING, STILL } from './dressing';
+import { Character, type Motion } from './render/character';
 import type { Look } from './render/look';
 import type { CourtScene } from './render/scene';
 
@@ -7,10 +7,13 @@ const STAND_Z = 9;
 const DISTANCE = 4.9;
 const EYE_HEIGHT = 1.2;
 
-// スタート画面と結果画面で、見出しの下に立つ自分のキャラクター
+type Pose = 'still' | 'cheer' | 'swing';
+
+// スタート画面、結果画面、対戦待ちの画面で、見出しの下に立つ自分のキャラクター
 export class MenuHero {
   private readonly character = new Character();
-  private cheering = false;
+  private pose: Pose = 'still';
+  private time = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   // style.cssの1列表示と同じ幅
   private readonly narrow = window.matchMedia('(max-width: 859px)');
@@ -24,8 +27,9 @@ export class MenuHero {
     scene.root.add(this.character.object);
   }
 
-  show(look: Look, cheering: boolean): void {
-    this.cheering = cheering;
+  show(look: Look, pose: Pose): void {
+    this.pose = pose;
+    this.time = 0;
     this.character.setLook(look);
   }
 
@@ -36,9 +40,14 @@ export class MenuHero {
   update(seconds: number): void {
     this.character.object.visible = !this.narrow.matches;
     const still = this.reducedMotion.matches;
-    const motion = this.cheering && !still ? { ...STILL, result: 'won' as const } : STILL;
-    this.character.update(motion, still ? 0 : seconds);
+    this.time = (this.time + seconds) % MOVE_SECONDS;
+    this.character.update(still ? STILL : this.motion(), still ? 0 : seconds);
     this.moveCamera();
+  }
+
+  private motion(): Motion {
+    if (this.pose === 'swing') return PRACTICE_SWING(this.time);
+    return this.pose === 'cheer' ? { ...STILL, result: 'won' } : STILL;
   }
 
   // 見出しの中央の真下に立って見えるカメラの横位置

@@ -16,6 +16,8 @@ export const CLOSE = { invalid: 4400, notFound: 4404, expired: 4408, left: 4410,
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 
+// 相手を待つ時間
+export const WAIT_MS = 5 * 60_000;
 // 電波の回復後にまとめて届く分を見込んだ、1人から10秒間に受け付ける数
 export const MAX_MESSAGES = 600;
 

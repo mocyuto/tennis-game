@@ -308,6 +308,15 @@ kbd {
   transform: translateY(0.08em) rotate(4deg);
 }
 
+#menu .title::after,
+#menu .rally .ball {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at -15% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
+    radial-gradient(circle at 115% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
+    #d9f23c;
+}
+
 /* 弾むボール */
 #menu .title::after {
   content: '';
@@ -315,11 +324,6 @@ kbd {
   width: 0.6em;
   height: 0.6em;
   margin-left: 0.14em;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at -15% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
-    radial-gradient(circle at 115% 50%, transparent 44%, #fff 45% 51%, transparent 52%),
-    #d9f23c;
   animation: bounce 0.9s cubic-bezier(0.3, 0, 0.6, 1) infinite alternate;
 }
 
@@ -389,6 +393,11 @@ kbd {
 #menu :focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
+}
+
+/* 読み上げのために選択するだけの見出し */
+#menu h1:focus-visible {
+  outline: none;
 }
 
 #menu .more :focus-visible {
@@ -584,6 +593,183 @@ kbd {
   color: #c62828;
 }
 
+/* 部屋の入口 */
+#menu .enter {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  padding-bottom: 5px;
+}
+
+#menu .enter button {
+  flex: 1;
+  font-size: 16px;
+}
+
+#menu .enter button:enabled {
+  --face: #ffb52e;
+  --edge: #d9801a;
+  color: #4a2300;
+}
+
+#menu .enter input {
+  flex: 1.4;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--row);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+#menu .enter input::placeholder {
+  color: var(--muted);
+  letter-spacing: 0;
+}
+
+#menu .notice p {
+  margin: 0;
+}
+
+/* 対戦待ち。見出しのボールは、相手を待つラリーへ移動 */
+#menu .waiting .title::after {
+  content: none;
+}
+
+/* 得点板のように並ぶ合言葉 */
+#menu .code {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  perspective: 600px;
+}
+
+#menu .code span {
+  padding: 0.16em 0;
+  border-radius: 12px;
+  background: linear-gradient(#24486d 49%, #0c2036 49% 51%, #17324f 51%);
+  box-shadow: 0 5px 0 #0c2036;
+  color: #ffe14d;
+  font: 900 clamp(30px, 4.4vw, 50px) / 1.2 'Hiragino Sans', 'Yu Gothic', Meiryo, sans-serif;
+  text-align: center;
+  animation: flip 0.5s cubic-bezier(0.3, 1.5, 0.6, 1) calc(var(--i) * 80ms) backwards;
+}
+
+@keyframes flip {
+  from {
+    opacity: 0;
+    transform: rotateX(-90deg);
+  }
+}
+
+#menu .tell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-bottom: 4px;
+}
+
+#menu .tell p {
+  margin: 0;
+}
+
+#menu .tell button {
+  flex: none;
+  padding: 6px 16px;
+}
+
+#menu .level .left {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#menu .rally {
+  position: relative;
+  height: 150px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(#5db8f2 74%, #fff 74% 76%, #2a5b9c 76%);
+}
+
+#menu .rally .net {
+  position: absolute;
+  bottom: 20%;
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 34%;
+  border-top: 5px solid #fff;
+  background: rgb(23 50 79 / 55%);
+}
+
+#menu .rally .lane {
+  position: absolute;
+  right: 66px;
+  bottom: 50px;
+  left: 44px;
+  animation: cross 1.1s linear infinite alternate;
+}
+
+#menu .rally .ball {
+  position: absolute;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  animation: arc 1.1s infinite;
+}
+
+@keyframes cross {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes arc {
+  from {
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  50% {
+    transform: translateY(-62px) rotate(180deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#menu .rally span {
+  position: absolute;
+  bottom: 9px;
+  left: 14px;
+  min-width: 68px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #ffb52e;
+  color: #4a2300;
+  font-size: 13px;
+  text-align: center;
+}
+
+#menu .rally .nobody {
+  right: 14px;
+  left: auto;
+  background: #fffdf6;
+  color: var(--ink);
+  animation: blink 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0.45;
+  }
+}
+
 #menu .more {
   position: sticky;
   bottom: 0;
@@ -621,7 +807,11 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #menu .title::after {
+  #menu .title::after,
+  #menu .code span,
+  #menu .rally .lane,
+  #menu .rally .ball,
+  #menu .rally .nobody {
     animation: none;
   }
 }

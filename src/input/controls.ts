@@ -34,7 +34,7 @@ export class Controls {
   // 球種の選択に使われた押し方。深さの計算に使用
   private held: Press | null = null;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(area: HTMLElement) {
     window.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       this.pressed.add(event.code);
@@ -49,12 +49,15 @@ export class Controls {
     });
     window.addEventListener('blur', () => this.releaseAll());
 
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-    canvas.addEventListener('pointermove', (event) => {
+    area.addEventListener('contextmenu', (event) => {
+      // 入力欄での貼り付けは対象外
+      if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+    });
+    area.addEventListener('pointermove', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
     });
     // pointerdownは、別のボタンを押したままだと届かない
-    canvas.addEventListener('mousedown', (event) => {
+    area.addEventListener('mousedown', (event) => {
       this.pointer = { x: event.clientX, y: event.clientY };
       if (event.button !== 0 && event.button !== 2) return;
       const slot = ((event.button === 2 ? 1 : 0) + (event.shiftKey ? 2 : 0)) as Slot;

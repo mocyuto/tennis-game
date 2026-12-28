@@ -103,13 +103,13 @@ function openMenu(): void {
 function showMenu(): void {
   openMenu();
   menu.showStart(progress);
-  hero.show(dressing.look, true);
+  hero.show(dressing.look, 'cheer');
 }
 
 function showStages(): void {
   openMenu();
   menu.showStages(progress);
-  hero.show(dressing.look, false);
+  hero.show(dressing.look, 'still');
 }
 
 function start(name: 'match' | 'practice', state: MatchState, rules: Pick<Game, 'next' | 'finished'>): void {
@@ -168,7 +168,7 @@ function finishMatch({ score }: MatchState, won: boolean): void {
   openMenu();
   sound.play({ kind: 'result', won });
   menu.showResult({ ...result, before, won, score, saved });
-  hero.show(dressing.look, won);
+  hero.show(dressing.look, won ? 'cheer' : 'still');
 }
 
 function finishPractice(finished: Practice): void {
@@ -180,7 +180,7 @@ function finishPractice(finished: Practice): void {
   openMenu();
   sound.play({ kind: 'result', won: cleared });
   menu.showPracticeResult({ ...result, before, saved }, finished, cleared);
-  hero.show(dressing.look, cleared);
+  hero.show(dressing.look, cleared ? 'cheer' : 'still');
 }
 
 const isServing = (state: MatchState) => state.phase.name === 'serve' && state.server === 0;

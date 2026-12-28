@@ -3,6 +3,7 @@ import { CLOSE, parseServerMessage, type ClientMessage, type ServerMessage } fro
 
 // 手元で動かすサーバー
 const SERVER_URL = 'ws://localhost:8787';
+const CONNECT_TIMEOUT = 10_000;
 
 const REASONS: Record<number, string> = {
   [CLOSE.notFound]: '部屋が見つかりません。合言葉が違うか、時間切れです。',
@@ -21,12 +22,22 @@ export function enterRoom(
 ): Room {
   const path = code === null ? '/rooms' : `/rooms/${encodeURIComponent(code)}`;
   const socket = new WebSocket(SERVER_URL + path);
+  let opened = false;
+  const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT);
+  socket.onopen = () => {
+    opened = true;
+    clearTimeout(timer);
+  };
   socket.onmessage = ({ data }) => {
     const message = parseServerMessage(data);
     if (message) onMessage(message);
     else socket.close();
   };
-  socket.onclose = (event) => onEnd(REASONS[event.code] ?? 'サーバーとの接続が切れました。');
+  socket.onclose = ({ code }) => {
+    clearTimeout(timer);
+    const lost = opened ? 'サーバーとの接続が切れました。' : 'サーバーにつながりません。通信の状態を確認してください。';
+    onEnd(REASONS[code] ?? lost);
+  };
   return {
     send: (input) => {
       const message: ClientMessage = { kind: 'input', input };
