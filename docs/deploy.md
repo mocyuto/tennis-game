@@ -1,0 +1,105 @@
+# オンライン対戦の公開手順
+
+サーバーをCloudflareに公開し、[公開ページ](https://mocyuto.github.io/tennis-game/)に「友だちと対戦」を表示する。コマンドは、リポジトリの一番上のフォルダで実行する。
+
+## 1. Cloudflareのアカウントを作る
+
+1. [登録ページ](https://dash.cloudflare.com/sign-up)でアカウントを作り、届いた確認メールのリンクを開く。無料プランのまま使い、支払い方法は登録しない。
+2. アカウントの設定で、二段階認証を有効にする。
+3. [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) を開き、「Your subdomain」を確かめる。接続先の一部として誰でも見られるため、本名やメールアドレスを含むときは「Change」で変える。公開した後に変えたときは、2と3をやり直す。
+
+以下の `SUBDOMAIN` は、ここで確かめた名前に置き換える。
+
+## 2. サーバーを公開する
+
+依存パッケージを入れ、テストする。
+
+```bash
+(cd server && npm ci && npm run check && npm test)
+```
+
+Cloudflareにログインする。ブラウザが開くので、1で作ったアカウントであることを確かめて許可する。渡す権限は、サーバーの公開に使うものだけにする。権限が足りずに公開できないときは、`--scopes` から後ろを外してログインし直す。
+
+```bash
+(cd server && npx wrangler login --scopes account:read user:read workers_scripts:write)
+```
+
+公開する。終わると `https://tennis-game.SUBDOMAIN.workers.dev` の形でURLが表示される。
+
+```bash
+(cd server && npx wrangler deploy)
+```
+
+サーバーの返事を確かめる。
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Origin: https://mocyuto.github.io' https://tennis-game.SUBDOMAIN.workers.dev/
+```
+
+| 表示 | 意味 |
+|---|---|
+| 426 | 正常。ゲームのページからの接続を受け付けている |
+| 403 | `server/wrangler.jsonc` の `ORIGIN` が、公開ページと違う |
+| 523 | 公開した直後。1分ほど待って、もう一度試す |
+| 000 | 接続先の名前が違うか、まだ使える状態になっていない。名前を確かめ、数分待ってもう一度試す |
+
+ログアウトする。ログインの情報はファイルに残るため、使い終わるたびに消す。
+
+```bash
+(cd server && npx wrangler logout)
+```
+
+## 3. ゲームに接続先を設定する
+
+GitHubに接続先を登録する。`https://` を `wss://` に変え、最後に `/` を付けない。公開されるファイルに入る値なので、Secretsではなく変数（Variables）を使う。
+
+```bash
+gh variable set VITE_SERVER_URL --body "wss://tennis-game.SUBDOMAIN.workers.dev"
+```
+
+ページを公開し直す。
+
+```bash
+gh workflow run deploy.yml --ref main
+```
+
+2分ほどで終わる。次のコマンドで終わったことを確かめ、開いていたページは再読み込みする。
+
+```bash
+gh run list --workflow deploy.yml --limit 1
+```
+
+## 4. 動作を確かめる
+
+パソコンとスマホなど、2台で公開ページを開く。1台はWi-Fiを切り、別の回線にする。
+
+- 「友だちと対戦」が表示され、合言葉をコピーして相手に送れる。
+- 合言葉で参加し、3ゲーム先取の試合を最後まで遊べる。
+- 試合の途中で片方のページを閉じると、もう片方に「相手との接続が切れました。」と出る。
+
+## 更新するとき
+
+`main` にマージすると、ページだけが自動で公開される。`server/`、`src/core/`、`src/net/`、`src/render/look.ts` のどれかを変えたときは、ページの公開が終わったら、最新の `main` でサーバーも公開し直す。手順は「2. サーバーを公開する」と同じ。進行中の試合は前の内容のまま続き、5分以内に終わらなければ途中で切れる。
+
+## 止めるとき
+
+「友だちと対戦」を隠す。
+
+```bash
+gh variable delete VITE_SERVER_URL && gh workflow run deploy.yml --ref main
+```
+
+サーバーも消すときは、2と同じようにログインしてから次を実行し、最後にログアウトする。
+
+```bash
+(cd server && npx wrangler delete)
+```
+
+## 無料枠
+
+| 項目 | 1日の上限 | 試合にすると |
+|---|---|---|
+| リクエスト | 10万件（試合中に届く操作は20件で1件） | 合計で約9時間 |
+| 部屋が動いている時間 | 13,000 GB秒 | 合計で約28時間 |
+
+「試合にすると」は計算上の目安。上限に達すると、日本時間の午前9時まで対戦できなくなる。無料プランのままなら、料金はかからない。使った量は、CloudflareのWorkers & Pagesの画面で確かめる。
