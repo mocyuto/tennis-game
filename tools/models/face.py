@@ -18,23 +18,30 @@ class Fit(NamedTuple):
     # 直した後の目の高さと、見本の絵の1 mあたりの画素
     drawn_eye: float
     scale: float
-    # 顎先を下げる量
+    # 顎先を下げる量。roundsで角をならすと、その分は縮む
     longer: float
     # 目から顎先までの割合ごとの、横幅に掛ける割合
     narrow: list
     # 笑って口を開けたときに顎が下がる、見本の絵の画素
     drop: float
+    # 顎の角をならす回数と、耳の下から顎先までの線を下へふくらませる量 (m)
+    rounds: int
+    jaw: float
+    # 影を決める丸みの、横の半径 (m)。大きいほど頬の影が狭い
+    wide: float
+    # 法線をその丸みに寄せる割合と、寄せない下向きの面の範囲
+    even: tuple
 
 
 BOY = Fit(
     eye=1.6, chin=1.4962, mouth=1.5359, depth=0, drawn_eye=1.603, scale=2080, longer=0.0067,
     narrow=[(0, 0.88), (0.22, 0.88), (0.41, 0.893), (0.62, 0.925), (0.73, 0.95), (0.83, 0.98), (0.92, 1.08), (1, 1.1)],
-    drop=22,
+    drop=22, rounds=0, jaw=0, wide=0.085, even=(0.8, 0.55, 0.85),
 )  # fmt: skip
 GIRL = Fit(
-    eye=1.4455, chin=1.3544, mouth=1.387, depth=0.019, drawn_eye=1.4485, scale=1900, longer=0.0075,
-    narrow=[(0, 0.905), (0.41, 0.905), (0.52, 0.885), (0.62, 0.865), (0.73, 0.87), (0.83, 0.86), (0.91, 0.85), (1, 0.9)],
-    drop=14,
+    eye=1.4455, chin=1.3544, mouth=1.387, depth=0.019, drawn_eye=1.4485, scale=1900, longer=0.0105,
+    narrow=[(0, 0.905), (0.41, 0.9), (0.52, 0.89), (0.62, 0.895), (0.73, 0.915), (0.83, 0.94), (0.91, 0.97), (1, 1)],
+    drop=14, rounds=8, jaw=0.004, wide=0.105, even=(0.97, 0.85, 1),
 )  # fmt: skip
 
 
@@ -55,6 +62,8 @@ def reshape(fit, point):
     x *= lerp(back, table(fit.narrow, down), front)
     if down > 0:
         y -= fit.longer * min(down, 1.1) * front
+        behind = smooth(z - fit.depth, -0.085, -0.055) * (1 - smooth(z - fit.depth, -0.04, 0))
+        y -= fit.jaw * behind * smooth(down, 0.45, 0.75) * (1 - smooth(down, 1, 1.4))
     return [x, y, z]
 
 
@@ -146,8 +155,8 @@ class Net:
                 others = [self.at[b] for b in near[key]]
                 self.at[key] = mix(self.at[key], [sum(axis) / len(others) for axis in zip(*others)], a)
 
-    # 動かした位置と、なめらかにつながる法線を元の頂点へ戻す
-    def apply(self):
+    # 動かした位置と、なめらかにつながる法線を元の頂点へ戻す。soften(点, 法線)で法線をならす
+    def apply(self, soften):
         shape = self.shape
         normals = defaultdict(lambda: [0.0, 0.0, 0.0])
         for a, b, c in self.triangles:
@@ -159,7 +168,7 @@ class Net:
             for i in ids:
                 shape.points[i] = list(self.at[key])
                 if key not in outside:
-                    shape.normals[i] = unit(normals[key])
+                    shape.normals[i] = soften(self.at[key], unit(normals[key]))
 
 
 # 絵を載せる面。正面から見た位置を、そのまま画像の位置にする
@@ -214,7 +223,24 @@ def shape_face(shape, male):
     net.relax(lips, 12)
     for key, point in net.at.items():
         net.at[key] = reshape(fit, point)
-    net.apply()
+
+    # 頬の下から顎先まで
+    def jaw(p):
+        down = (fit.drawn_eye - p[1]) / (fit.drawn_eye - fit.chin + fit.longer)
+        return 0.5 * smooth(down, 0.62, 0.85) * (1 - smooth(p[2] - fit.depth, -0.05, -0.02))
+
+    net.relax(jaw, fit.rounds)
+
+    # 影がまだらにならないよう、顔の前側の法線を縦長の丸みに寄せる
+    def soften(point, normal):
+        x, y, z = point
+        front = 1 - smooth(z - fit.depth, -0.075, -0.03)
+        most, start, end = fit.even
+        amount = most * front * (1 - smooth(abs(x), 0.078, 0.09)) * (1 - smooth(-normal[1], start, end))
+        round_way = unit([x / fit.wide**2, (y - fit.drawn_eye) / 0.2**2, (z - fit.depth) / 0.11**2])
+        return unit(mix(normal, round_way, amount))
+
+    net.apply(soften)
     shape.faces = {"SKIN": faces, "Ink": add_drawing(shape, faces, fit)}
     shape.faces["Brow"] = list(shape.faces["Ink"])
 

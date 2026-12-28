@@ -74,7 +74,7 @@ describe('サーバーから届くデータ', () => {
 
   it('相手の見た目は、選べるものだけを受け取る', () => {
     const state = toSnapshot(new HostedMatch(5, seededRng(1)).state);
-    const look = { ...DEFAULT_LOOK, wear: 'red', headwear: '<b>' };
+    const look = { ...DEFAULT_LOOK, wear: 'red', hairColor: '<b>' };
     const start = parseServerMessage(JSON.stringify({ kind: 'start', level: 5, look, state }));
     expect(start).toMatchObject({ look: { ...DEFAULT_LOOK, wear: 'red' } });
   });

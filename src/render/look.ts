@@ -53,14 +53,6 @@ export const LOOK_PARTS = {
       pink: { label: 'ピンク', color: '#ff8fa9' },
     }),
   },
-  headwear: {
-    label: '頭につけるもの',
-    choices: choices({
-      none: { label: 'なし' },
-      visor: { label: 'サンバイザー' },
-      headband: { label: 'ヘアバンド' },
-    }),
-  },
 };
 
 type Parts = typeof LOOK_PARTS;
@@ -75,7 +67,6 @@ export const DEFAULT_LOOK: Look = {
   hairColor: 'navy',
   skin: 'light',
   wear: 'white',
-  headwear: 'none',
 };
 
 // 保存データの検証。選べない項目は初期値にし、形が違えばnull

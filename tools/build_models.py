@@ -319,9 +319,11 @@ def paint_skin(male, width):
             return cloth(white)
         # 元の陰影を弱めて、平らな肌の色へ
         color = [c * (0.6 + 0.4 * p / q) for c, p, q in zip(tone, (r, g, b), BODY_SKIN)]
-        # 顎の下に落ちる影
-        if abs(u - 0.5) < 0.075 and v < 0.099 - abs(u - 0.5) * 0.32:
-            color = [c * k for c, k in zip(color, SKIN_SHADOW)]
+        # 顎の下に落ちる影。首の横の継ぎ目までに薄く
+        side = abs(u - 0.5)
+        if side < 0.046 and v < 0.099 - side * 0.32:
+            deep = 0.7 * (1 - smooth(side, 0.015, 0.046))
+            color = [c * (1 - (1 - k) * deep) for c, k in zip(color, SKIN_SHADOW)]
         r, g, b = (round(clamp(c, 0, 255)) for c in color)
         return r, g, min(b, r), alpha
 

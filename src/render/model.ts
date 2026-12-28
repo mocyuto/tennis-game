@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toAnime } from './anime';
 import { showFace, type Face } from './face';
-import { Headwear } from './headwear';
 import { LOOK_PARTS, type Look } from './look';
 import { PaintedTexture, cloth, skin } from './paint';
 import { createRacket } from './racket';
 import { toon, tube } from './shapes';
 import { Skirt } from './skirt';
 
-const HEAD_SCALE = 1.12;
+const HEAD_SCALE = 0.92;
+// 首が襟に隠れないよう、頭を上げる量 (m)
+const NECK_LENGTH = 0.03;
 
 export type Kind = Look['model'];
 
@@ -71,7 +72,6 @@ export class Model {
   // 表情を描いた画像
   private readonly drawings = new Set<THREE.Texture>();
   private readonly hairLines: MToonMaterial[] = [];
-  private readonly headwear: Headwear;
   private readonly hairTie: THREE.Mesh;
   private readonly skirt: Skirt;
 
@@ -82,14 +82,16 @@ export class Model {
     // 握る位置が原点
     readonly racket: THREE.Group,
   ) {
-    this.headwear = new Headwear(accents);
     this.hairTie = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.01, 10, 32), accents);
     toAnime(vrm);
     vrm.scene.traverse((child) => {
       child.frustumCulled = false;
       if (child instanceof THREE.Mesh) for (const m of [child.material].flat()) this.preparePaint(m);
     });
-    vrm.humanoid.getRawBoneNode('head')!.scale.setScalar(HEAD_SCALE);
+    const skull = vrm.humanoid.getRawBoneNode('head')!;
+    skull.scale.setScalar(HEAD_SCALE);
+    skull.position.y += NECK_LENGTH;
+    this.bone('head').position.y += NECK_LENGTH;
     this.hips = this.bone('hips').position.clone();
     this.skirt = new Skirt(vrm);
     this.bone('rightHand').add(racket);
@@ -106,7 +108,7 @@ export class Model {
     this.hairTie.position.copy(knot!);
     this.hairTie.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), next!.clone().normalize());
     this.hairTie.scale.z = 1.5;
-    head.add(this.headwear.object, this.hairTie);
+    head.add(this.hairTie);
     this.bone('head').add(head);
   }
 
@@ -160,7 +162,6 @@ export class Model {
     // 髪の輪郭線は、髪の色を暗くした色
     for (const line of this.hairLines) line.outlineColorFactor.set(hair).multiplyScalar(0.12);
     this.accents.color.set(accent);
-    this.headwear.wear(look);
     this.vrm.scene.getObjectByName('HairShort')!.visible = look.hairStyle === 'short';
     this.vrm.scene.getObjectByName('HairPony')!.visible = look.hairStyle === 'ponytail';
     this.hairTie.visible = look.hairStyle === 'ponytail';
