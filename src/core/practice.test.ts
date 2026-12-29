@@ -18,6 +18,8 @@ import { SHOT_TYPES, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage } from './skills';
 
 const PERFECT: Rng = () => 0;
+// 成功率を調べるときの練習の回数
+const ROUNDS = 20;
 const IDLE: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
 const stageOf = (shot: ShotType): Stage => STAGES.find((stage) => stage.shot === shot)!;
 
@@ -58,10 +60,10 @@ describe('練習', () => {
 
   it.each(SHOT_TYPES)('%s は、スキル0段階でもばらつきを含めて6割以上成功する', (shot) => {
     const rng = seededRng(1);
-    const hits = Array.from({ length: 6 }, () => run(stageOf(shot), player(stageOf(shot), shot, 0.5), rng))
+    const hits = Array.from({ length: ROUNDS }, () => run(stageOf(shot), player(stageOf(shot), shot, 0.5), rng))
       .flatMap(({ practice }) => practice.results)
       .filter((verdict) => verdict === 'success').length;
-    expect(hits / (6 * BALLS)).toBeGreaterThan(0.6);
+    expect(hits / (ROUNDS * BALLS)).toBeGreaterThan(0.6);
   });
 
   it('打たなければポイントは入らず、サーブは打つまで待つ', () => {
@@ -72,6 +74,16 @@ describe('練習', () => {
     for (let i = 0; i < 120 * 20; i++) serve = stepPractice(serve, IDLE, PERFECT);
     expect(serve.results).toEqual([]);
     expect(serve.match.phase).toEqual({ name: 'serve', windup: null });
+  });
+
+  it('体力は1球ごとに満タンに戻る', () => {
+    const stage = stageOf('topspin');
+    const input = player(stage);
+    let practice = createPractice(stage, NEW_SKILLS);
+    while (practice.phase.name !== 'result') practice = stepPractice(practice, input(practice), PERFECT);
+    expect(practice.match.players[0].stamina).toBeLessThan(1);
+    while (practice.phase.name === 'result') practice = stepPractice(practice, IDLE, PERFECT);
+    expect(practice.match.players[0].stamina).toBe(1);
   });
 
   it('次の球が出る前に押した球種は取り消す', () => {

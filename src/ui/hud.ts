@@ -6,7 +6,7 @@ import type { ShotType } from '../core/shots';
 import { isUnlocked, type Skills } from '../core/skills';
 import { length } from '../core/vec';
 import type { Slot } from '../input/controls';
-import { SHOT_COLORS } from '../render/style';
+import { SHOT_COLORS, staminaColor } from '../render/style';
 import { SERVES, SHOT_LABELS, SLOT_KEYS, STAGE_TIPS, STROKES } from './labels';
 
 // 球種の表示の間を押しても反応する、周囲の余白 (px)
@@ -35,6 +35,7 @@ export class Hud {
         ${this.names
           .map(
             () => `<tr><td class="server"></td><th scope="row"><span class="name"></span><small></small></th>
+              <td class="stamina">体力<span role="meter" aria-label="体力" aria-valuemin="0" aria-valuemax="100"><i></i></span></td>
               <td class="games"></td><td class="points"></td></tr>`,
           )
           .join('')}
@@ -96,6 +97,7 @@ export class Hud {
     const serving = state.phase.name === 'serve' && state.server === 0;
     const { skills, reserved } = state.players[0];
     const { name } = state.phase;
+    this.showStamina(state);
     const key = JSON.stringify([state.score, state.server, state.secondServe, name, reserved]);
     if (key === this.shown) return;
     this.shown = key;
@@ -118,6 +120,18 @@ export class Hud {
       const waiting = this.names[1] === 'CPU' ? '' : `${this.names[1]}のサーブを待っています`;
       this.say(second || (serving ? 'サーブを打ってください' : waiting));
     }
+  }
+
+  private showStamina({ players }: MatchState): void {
+    this.root.querySelectorAll<HTMLElement>('.stamina span').forEach((meter, side) => {
+      const { stamina } = players[side as Side];
+      const percent = String(Math.ceil(stamina * 100));
+      if (meter.getAttribute('aria-valuenow') === percent) return;
+      meter.setAttribute('aria-valuenow', percent);
+      const bar = meter.querySelector('i')!;
+      bar.style.width = `${percent}%`;
+      bar.style.background = staminaColor(stamina);
+    });
   }
 
   renderPractice({ stage, match, results, points }: Practice): void {

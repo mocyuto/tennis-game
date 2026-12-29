@@ -18,10 +18,11 @@ import { SHOT_LABELS } from './labels';
 const ABILITY_LABELS: Record<Ability, { name: string; effect: string }> = {
   speed: { name: '足の速さ', effect: '速く走れる' },
   stop: { name: 'ストップ', effect: '走っている状態からすぐ止まれる' },
+  stamina: { name: '体力', effect: '走ったり打ったりしても疲れにくい' },
   forehand: { name: 'フォアハンド', effect: '体の右側で打つストロークが速くなり、ミスが減る' },
   backhand: { name: 'バックハンド', effect: '体の左側で打つストロークが速くなり、ミスが減る' },
-  power: { name: '球威', effect: 'サーブとボレーが速い。安定感が低いとミスも増えやすい' },
-  control: { name: '安定感', effect: 'サーブとボレーのミスが減る' },
+  power: { name: '球威', effect: 'サーブ、ボレー、スマッシュが速い。安定感が低いとミスも増えやすい' },
+  control: { name: '安定感', effect: 'サーブ、ボレー、スマッシュのミスが減る' },
 };
 
 // スキルポイントの振り分け。onChangeは保存の成否を返す

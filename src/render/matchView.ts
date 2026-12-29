@@ -17,7 +17,7 @@ import { TOUCH } from '../input/device';
 import { Character, type Motion, type Relative, type Stroke } from './character';
 import type { Look } from './look';
 import type { CourtScene } from './scene';
-import { SHOT_COLORS } from './style';
+import { SHOT_COLORS, staminaColor } from './style';
 import { Trail } from './trail';
 
 const BALL_SCALE = 2.2;
@@ -47,6 +47,20 @@ function relativeTo(player: Point, end: 1 | -1, at: Vec3): Relative {
   return { right: (at.x - player.x) * end, up: at.y, forward: (player.z - at.z) * end };
 }
 
+// 足元の体力の弧を分ける数と、見込む角度。画面の下の球種に隠れない、ネット側に表示
+const GAUGE_PARTS = 40;
+const GAUGE_ANGLE = (Math.PI * 5) / 6;
+
+function gauge(side: Side, opacity: number): THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
+  const start = (Math.PI / 2) * endOf(side) - GAUGE_ANGLE / 2;
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(REACH + 0.07, REACH + 0.2, GAUGE_PARTS, 1, start, GAUGE_ANGLE),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
+
 function disc(radius: number, color: string, opacity: number, y: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
     new THREE.CircleGeometry(radius, 28),
@@ -61,6 +75,13 @@ export class MatchView {
   private readonly root = new THREE.Group();
   private readonly characters: [Character, Character] = [new Character(), new Character()];
   private readonly playerShadows = [0, 1].map(() => disc(0.3, '#000000', 0.35, 0.014));
+  // 体力の残りと、減った分を見せる下地
+  private readonly gauges = ([0, 1] as const).map((side) => {
+    const rest = gauge(side, 0.95);
+    const base = gauge(side, 0.45);
+    base.material.color.set('#0c1826');
+    return { rest, base };
+  });
   private hits: [Hit | null, Hit | null] = [null, null];
   private winner: Side | null = null;
   // 直前に向けていた側。1で右、-1で左
@@ -99,6 +120,7 @@ export class MatchView {
       this.landing,
       this.reach,
       ...this.playerShadows,
+      ...this.gauges.flatMap(({ base, rest }) => [base, rest]),
       ...this.characters.map((c) => c.object),
     );
     scene.root.add(this.root);
@@ -109,8 +131,10 @@ export class MatchView {
     looks.forEach((look, side) => this.characters[side]!.setLook(look));
   }
 
-  setVisible(visible: boolean): void {
+  // staminaは、体力を表示するか
+  setVisible(visible: boolean, stamina = false): void {
     this.root.visible = visible;
+    for (const { rest, base } of this.gauges) rest.visible = base.visible = stamina;
     if (visible) this.reset();
   }
 
@@ -192,6 +216,14 @@ export class MatchView {
     character.object.position.setX(x).setZ(z);
     const { ground } = character;
     this.playerShadows[side]!.position.set(ground.x, 0.014, ground.z);
+
+    const { rest, base } = this.gauges[side]!;
+    base.position.set(x, 0.013, z);
+    rest.position.set(x, 0.015, z);
+    // 得点板と同じく、画面の右側から減る向き
+    const parts = Math.ceil(player.stamina * GAUGE_PARTS);
+    rest.geometry.setDrawRange(side === 0 ? (GAUGE_PARTS - parts) * 6 : 0, parts * 6);
+    rest.material.color.set(staminaColor(player.stamina));
 
     if (side === 0) {
       this.reach.position.set(x, 0.015, z);

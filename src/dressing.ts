@@ -1,5 +1,5 @@
-import type { HitKind } from './core/match';
 import type { ShotType } from './core/shots';
+import type { HitKind } from './core/swing';
 import { isUpright } from './input/device';
 import { Character, type Motion, type Relative } from './render/character';
 import { randomLook, type Look } from './render/look';

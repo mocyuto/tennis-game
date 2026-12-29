@@ -117,6 +117,27 @@ kbd {
   color: #e6ff3f;
 }
 
+#hud .stamina {
+  color: #a9b9ca;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#hud .stamina span {
+  display: inline-block;
+  width: 72px;
+  height: 8px;
+  margin-left: 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 18%);
+}
+
+#hud .stamina i {
+  display: block;
+  height: 100%;
+}
+
 #hud .games,
 #hud .points {
   min-width: 44px;
@@ -1073,6 +1094,10 @@ kbd {
 .touch #hud .score td,
 .touch #hud .score th {
   padding: 3px 8px;
+}
+
+.touch #hud .stamina span {
+  width: 56px;
 }
 
 .touch #hud .message {

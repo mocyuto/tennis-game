@@ -28,6 +28,8 @@ export type ShotSpec = {
   error: { turnDeg: number; angleDeg: number; speed: number };
   // 全速で走りながら打ったときの影響。ばらつきの増え方と初速低下の割合
   moving: { error: number; slowdown: number };
+  // 打つときに減る体力の倍率
+  effort: number;
   // 最初から使える球種
   basic: boolean;
 };
@@ -35,22 +37,24 @@ export type ShotSpec = {
 export const SHOTS: Record<ShotType, ShotSpec> = {
   topspin: {
     serve: false,
-    launch: { speedKmh: [72, 120] },
+    launch: { speedKmh: [83, 138] },
     topRpm: 2800,
     sideRpm: 0,
-    bounce: { vertical: 0.75, forward: 0.8, sideways: 0 },
+    bounce: { vertical: 0.85, forward: 0.8, sideways: 0 },
     error: { turnDeg: 1.1, angleDeg: 0.85, speed: 0.02 },
     moving: { error: 1.6, slowdown: 0.2 },
+    effort: 1,
     basic: true,
   },
   slice: {
     serve: false,
-    launch: { speedKmh: [65, 88] },
+    launch: { speedKmh: [70, 92] },
     topRpm: -1800,
     sideRpm: 0,
     bounce: { vertical: [0.75, 0.6], forward: [0.5, 0.75], sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 0.8, speed: 0.02 },
     moving: { error: 0.6, slowdown: 0.1 },
+    effort: 1,
     basic: true,
   },
   lob: {
@@ -61,6 +65,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.75, forward: 0.65, sideways: 0 },
     error: { turnDeg: 1.2, angleDeg: 1.0, speed: 0.022 },
     moving: { error: 1.2, slowdown: 0 },
+    effort: 0.3,
     basic: false,
   },
   drop: {
@@ -71,16 +76,18 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.45, forward: 0.35, sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 1.2, speed: 0.022 },
     moving: { error: 1.6, slowdown: 0 },
+    effort: 1,
     basic: false,
   },
   flat: {
     serve: false,
-    launch: { speedKmh: [85, 140] },
+    launch: { speedKmh: [98, 161] },
     topRpm: 800,
     sideRpm: 0,
     bounce: { vertical: 0.72, forward: 0.65, sideways: 0 },
     error: { turnDeg: 1.0, angleDeg: 0.65, speed: 0.015 },
     moving: { error: 1.6, slowdown: 0.2 },
+    effort: 1,
     basic: false,
   },
   flatServe: {
@@ -91,6 +98,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.72, forward: 0.72, sideways: 0 },
     error: { turnDeg: 0.75, angleDeg: 0.62, speed: 0.012 },
     moving: { error: 0, slowdown: 0 },
+    effort: 1,
     basic: true,
   },
   sliceServe: {
@@ -101,6 +109,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.55, forward: 0.68, sideways: -1.5 },
     error: { turnDeg: 0.75, angleDeg: 0.52, speed: 0.012 },
     moving: { error: 0, slowdown: 0 },
+    effort: 1,
     basic: false,
   },
   kickServe: {
@@ -111,6 +120,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
     bounce: { vertical: 0.84, forward: 0.72, sideways: 2.5 },
     error: { turnDeg: 0.75, angleDeg: 0.55, speed: 0.012 },
     moving: { error: 0, slowdown: 0 },
+    effort: 1,
     basic: false,
   },
 };

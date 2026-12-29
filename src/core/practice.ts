@@ -120,8 +120,8 @@ function prepare(practice: Practice, seconds: number): Practice {
   const [player, feeder] = practice.match.players;
   const match: MatchState = {
     ...practice.match,
-    // 球が出る前に押した球種は、試合と同じく取り消し
-    players: [{ ...player, reserved: null }, feeder],
+    // 球が出る前に押した球種は、試合と同じく取り消し。体力は1球ごとに満タン
+    players: [{ ...player, stamina: 1, reserved: null }, feeder],
     ball: null,
     phase: { name: 'rally' },
     score: { ...NEW_SCORE, points: [results.length % 2, 0] },

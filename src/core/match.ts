@@ -1,7 +1,7 @@
 import type { AimPoint } from './aim';
 import { BALL_RADIUS, STEPS_PER_SECOND, crossNet, stepBall, type Ball } from './ball';
 import { HALF_LENGTH, NET_POST_X, SERVICE_LINE, SINGLES_HALF_WIDTH } from './court';
-import { moveBody, runRatio, type Body, type Point } from './player';
+import { moveBody, restStamina, runRatio, spendStamina, tiredness, type Body, type Point } from './player';
 import type { Rng } from './rng';
 import {
   NEW_SCORE,
@@ -14,7 +14,7 @@ import {
 } from './score';
 import { SHOTS, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage, type Skills } from './skills';
-import { hitBall, type Swing } from './swing';
+import { hitBall, type HitKind, type Swing } from './swing';
 import type { Vec3 } from './vec';
 
 export const REACH = 1.3;
@@ -22,6 +22,8 @@ export const MAX_CONTACT_HEIGHT = 2.7;
 const LOW_BALL = 0.3;
 // フラットで打てる打点の高さの下限
 export const FLAT_HEIGHT = 1.3;
+// トップスピンとフラットがスマッシュになる打点の高さの下限
+export const SMASH_HEIGHT = 1.95;
 // ネットを越えて打つのを防ぐ、打点とネットの最小距離
 const MIN_CONTACT_DEPTH = 0.2;
 export const SERVE_HEIGHT = 2.7;
@@ -36,11 +38,11 @@ const RUN_ON = 0.2;
 
 export type PlayerInput = { move: Point; aim: AimPoint; shot: ShotType | null };
 
-export type HitKind = 'stroke' | 'volley' | 'serve';
-
 export type Player = Body & {
   level: number;
   skills: Skills;
+  // 体力の残り (0〜1)
+  stamina: number;
   // 予約済みの球種。球が届いた瞬間に使用
   reserved: ShotType | null;
   // 直近に打った時刻と打ち方
@@ -127,6 +129,7 @@ export function createMatch(
     velocity: { x: 0, z: 0 },
     level: levels[side],
     skills: skills[side],
+    stamina: 1,
     reserved: null,
     lastHit: null,
   });
@@ -146,7 +149,10 @@ export function createMatch(
 function movePlayer(state: MatchState, side: Side, input: PlayerInput): Player {
   const player = state.players[side];
   if (state.phase.name !== 'serve' || side !== state.server) {
-    return { ...player, ...moveBody(player, input.move, endOf(side)) };
+    const moved = { ...player, ...moveBody(player, input.move, endOf(side)) };
+    if (state.phase.name !== 'rally') return moved;
+    const distance = Math.hypot(moved.velocity.x, moved.velocity.z) / STEPS_PER_SECOND;
+    return { ...moved, stamina: spendStamina(moved, { distance }) };
   }
   // サーブ前は、ベースラインの後ろでの左右調整のみ
   if (state.phase.windup) return { ...player, velocity: { x: 0, z: 0 } };
@@ -174,15 +180,23 @@ function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType
   return players[side].reserved;
 }
 
-// 実際に打つ球種。フラットは、打点が低いかボレーならトップスピン
-const shotAt = (type: ShotType, kind: HitKind, height: number): ShotType =>
-  type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
+// 球種と打点に応じた打ち方
+function kindOf(type: ShotType, { bounces, position }: MatchBall): HitKind {
+  if (position.y >= SMASH_HEIGHT && (type === 'topspin' || type === 'flat')) return 'smash';
+  return bounces === 0 ? 'volley' : 'stroke';
+}
+
+// 実際に打つ球種。スマッシュはフラット。フラットは、打点が低いかボレーならトップスピン
+function shotAt(type: ShotType, kind: HitKind, height: number): ShotType {
+  if (kind === 'smash') return 'flat';
+  return type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
+}
 
 // 体の右側の球ならフォアハンド、左側ならバックハンド
 export const isForehand = (player: Point, ball: Point, side: Side): boolean =>
   (ball.x - player.x) * endOf(side) >= 0;
 
-// 打球に使う段階。ストロークはフォアハンドかバックハンド、サーブとボレーは球威と安定感
+// 打球に使う段階。ストロークはフォアハンドかバックハンド、ほかは球威と安定感
 export function hitSkills(skills: Skills, kind: HitKind, forehand: boolean): Swing['skills'] {
   if (kind !== 'stroke') return skills;
   const stage = forehand ? skills.forehand : skills.backhand;
@@ -202,12 +216,13 @@ function launchBall(
   const launch = hitBall(
     {
       type,
+      kind,
       skills: hitSkills(player.skills, kind, isForehand(player.position, position, side)),
       shotStage: shotStage(type, player.skills),
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),
-      volley: kind === 'volley',
+      tired: tiredness(player),
       secondServe: kind === 'serve' && state.secondServe,
     },
     rng,
@@ -216,6 +231,7 @@ function launchBall(
   const players: [Player, Player] = [...state.players];
   players[side] = {
     ...player,
+    stamina: spendStamina(player, { effort: SHOTS[type].effort }),
     reserved: null,
     lastHit: { time, kind },
   };
@@ -291,7 +307,7 @@ export type Prediction = {
 // 今の動きのまま進んだときに、sideの選手へ来る球の打点。来なければnull
 export function predictHit(state: MatchState, side: Side): Prediction | null {
   if (state.phase.name !== 'rally' || !state.ball || state.ball.hitter === side) return null;
-  const { position, velocity } = state.players[side];
+  const { position, velocity, reserved } = state.players[side];
   let { ball } = state;
   for (let i = 0; i < LONGEST_PREDICTION * STEPS_PER_SECOND; i++) {
     const next = moveBall(ball);
@@ -303,7 +319,7 @@ export function predictHit(state: MatchState, side: Side): Prediction | null {
       const reachable = distanceTo(ball, player) <= REACH;
       // 通り過ぎた球
       if (i === 0 && !reachable) return null;
-      const kind = ball.bounces === 0 ? 'volley' : 'stroke';
+      const kind = kindOf(reserved ?? 'topspin', ball);
       return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, reachable };
     }
     ball = next;
@@ -329,8 +345,10 @@ function endPoint(state: MatchState, winner: Side, reason: LossReason): MatchSta
   const { score, gameWon } = winPoint(state.score, winner);
   // タイブレークは、最初の1ポイントの後、2ポイントごとに交代
   const serverChanges = score.tiebreak ? !servesFromRight(score) : gameWon;
+  const rest = (player: Player): Player => ({ ...player, stamina: restStamina(player, gameWon) });
   return {
     ...state,
+    players: [rest(state.players[0]), rest(state.players[1])],
     score,
     server: serverChanges ? other(state.server) : state.server,
     secondServe: false,
@@ -378,7 +396,7 @@ function stepRally(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
   const receiver = other(ball.hitter);
   const { reserved } = state.players[receiver];
   if (reserved && canHit(ball, next, state.players[receiver], endOf(receiver))) {
-    const kind = ball.bounces === 0 ? 'volley' : 'stroke';
+    const kind = kindOf(reserved, ball);
     const type = shotAt(reserved, kind, ball.position.y);
     return launchBall(state, receiver, type, kind, ball.position, inputs[receiver].aim, rng);
   }

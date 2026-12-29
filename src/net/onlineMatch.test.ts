@@ -25,6 +25,8 @@ type Client = {
   bends: number[];
   // 結果を待たずに見せた、自分の打球
   shown: number;
+  // ポイントが決まる前に見せた、体力の回復
+  rested: number;
 };
 
 // 片道delayの遅れ (tick) で通信する、2人とサーバーの試合
@@ -49,6 +51,7 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
       jumps: [],
       bends: [],
       shown: 0,
+      rested: 0,
     };
   });
   // 参加した人から見ると、相手のサーブで始まる
@@ -81,6 +84,9 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
       for (client.behind += FRAME * match.rate; client.behind >= 1; client.behind--) {
         const { events } = match.next(client.read(match.state), now + client.clock);
         client.shown += events.filter(({ kind }) => kind === 'hit').length;
+        const { phase, players } = match.official;
+        const rested = match.players.some(({ stamina }, i) => stamina > players[i]!.stamina);
+        if (phase.name === 'rally' && rested) client.rested++;
       }
     });
   }
@@ -107,7 +113,7 @@ describe('通信に遅れがある試合', () => {
     const { score } = host.state;
     expect(clients[0]!.match.official.score).toEqual(score);
     expect(clients[1]!.match.official.score.games).toEqual([score.games[1], score.games[0]]);
-    for (const { match, jumps, bends, shown, updates } of clients) {
+    for (const { match, jumps, bends, shown, rested, updates } of clients) {
       expect(match.official.phase.name).toBe('over');
       // 自分の位置は、ほぼ先読みどおり
       const moved = jumps.filter((distance) => distance > 0.05).length;
@@ -117,6 +123,7 @@ describe('通信に遅れがある試合', () => {
       const heard = updates.flatMap(({ events }) => events).filter(({ kind }) => kind === 'hit').length;
       expect(shown + heard).toBe(host.state.shots);
       expect(shown).toBeGreaterThan(host.state.shots / 3);
+      expect(rested).toBe(0);
     }
     // GitHub Actionsでは、1試合の計算に5秒以上かかる場合あり
   }, 30_000);
