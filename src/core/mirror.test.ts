@@ -3,15 +3,14 @@ import { createCpu } from '../cpu/cpu';
 import { createMatch, step, type MatchState } from './match';
 import { mirror, mirrorInput } from './mirror';
 import { seededRng } from './rng';
-import { evenSkills } from './skills';
+import { randomSkills } from './skills';
 
 // -0と0の区別と、計算の順序による誤差を除いた値
 const rounded = (state: MatchState) =>
   JSON.parse(JSON.stringify(state, (_, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : v)));
 
 it.each([false, true])('どちらから見ても、試合の進み方が同じ（タイブレークだけ: %s）', (tiebreak) => {
-  const skills = evenSkills(6);
-  let state = createMatch([6, 6], 0, [skills, skills], tiebreak);
+  let state = createMatch([6, 6], 0, [randomSkills(6, seededRng(3)), randomSkills(6, seededRng(4))], tiebreak);
   expect(mirror(mirror(state))).toEqual(state);
   const cpus = [createCpu(0, 6, seededRng(1)), createCpu(1, 6, seededRng(2))] as const;
   const kinds = new Set<string>();

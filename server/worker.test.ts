@@ -2,6 +2,7 @@ import { env, exports } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import type { MatchState } from '../src/core/match';
+import { NEW_SKILLS, type Skills } from '../src/core/skills';
 import type { HostedMatch } from '../src/net/hostedMatch';
 import { CLOSE, MAX_MESSAGES, fromSnapshot, parseServerMessage, type ServerMessage } from '../src/net/protocol';
 import { DEFAULT_LOOK } from '../src/render/look';
@@ -9,7 +10,9 @@ import { DEFAULT_LOOK } from '../src/render/look';
 const INPUT = { move: { x: 1, z: 0 }, aim: { x: 2, z: -9 }, shot: 'slice' };
 const input = (value: unknown = INPUT, tick = 0) => JSON.stringify({ kind: 'input', tick, at: 0, input: value });
 
-const LEVEL = 4;
+const HOST: Skills = { ...NEW_SKILLS, speed: 5, stop: 5, power: 5, shots: ['lob', 'drop', 'flat'] };
+const GUEST: Skills = { ...NEW_SKILLS, backhand: 3 };
+const query = (skills: unknown) => `skills=${encodeURIComponent(JSON.stringify(skills))}`;
 
 let clients = 0;
 
@@ -41,33 +44,34 @@ async function connect(path: string, headers?: Record<string, string>) {
   };
   // 条件に合う試合の状態が届くまでの待機
   const seen = async (test: (state: MatchState) => boolean) => {
-    const states = () => received.flatMap((message) => (message.kind === 'state' ? [fromSnapshot(message.state, LEVEL)] : []));
+    const states = () => received.flatMap((message) => (message.kind === 'state' ? [fromSnapshot(message.state, [HOST, GUEST])] : []));
     await expect.poll(() => states().some(test), { timeout: 3000 }).toBe(true);
     return states().find(test)!;
   };
   return { socket, received, closed, next, seen };
 }
 
-async function createRoom(query = '') {
-  const host = await connect(`/rooms?level=${LEVEL}&model=girl&wear=red${query}`);
+async function createRoom(format = '') {
+  const host = await connect(`/rooms?${query(HOST)}&model=girl&wear=red${format}`);
   const { code } = (await host.next()) as { code: string };
   return { host, code };
 }
 
-async function startRoom(query = '') {
-  const { host, code } = await createRoom(query);
-  const guest = await connect(`/rooms/${code}?level=1&wear=blue&hairColor=<b>`);
+async function startRoom(format = '') {
+  const { host, code } = await createRoom(format);
+  const guest = await connect(`/rooms/${code}?${query(GUEST)}&wear=blue&hairColor=<b>`);
   const starts = [await host.next(), await guest.next()] as Extract<ServerMessage, { kind: 'start' }>[];
   return { host, guest, code, starts };
 }
 
 describe('部屋', () => {
-  it('合言葉で参加すると、部屋を作った人のレベルとサーブで試合が始まる', async () => {
+  it('合言葉で参加すると、それぞれの振り分けと、部屋を作った人のサーブで試合が始まる', async () => {
     const { code, starts } = await startRoom();
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
-    expect(starts.map(({ kind, level, state }) => [kind, level, state.server])).toEqual([
-      ['start', LEVEL, 0],
-      ['start', LEVEL, 1],
+    // どちらも、自分の振り分けが先
+    expect(starts.map(({ kind, skills, state }) => [kind, skills, state.server])).toEqual([
+      ['start', [HOST, GUEST], 0],
+      ['start', [GUEST, HOST], 1],
     ]);
     // 相手の見た目。選べない値は初期値
     expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, wear: 'blue' });
@@ -78,8 +82,8 @@ describe('部屋', () => {
     ['', false],
     ['&tiebreak=1', true],
     ['&tiebreak=x', false],
-  ])('部屋を作った人の指定 %s で、2人の試合の形式が決まる', async (query, tiebreak) => {
-    const { starts } = await startRoom(query);
+  ])('部屋を作った人の指定 %s で、2人の試合の形式が決まる', async (format, tiebreak) => {
+    const { starts } = await startRoom(format);
     expect(starts.map(({ state }) => state.score.tiebreak)).toEqual([tiebreak, tiebreak]);
   });
 
@@ -117,25 +121,25 @@ describe('部屋', () => {
 
   it('3人目を断る', async () => {
     const { code } = await startRoom();
-    expect(await (await connect(`/rooms/${code}`)).closed).toBe(CLOSE.notFound);
+    expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
   });
 
   it.each(['/rooms/AAAAAA', '/rooms/aaaaaa', '/rooms/'])('ない部屋 %s を断る', async (path) => {
-    expect(await (await connect(path)).closed).toBe(CLOSE.notFound);
+    expect(await (await connect(`${path}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
   });
 
   it('相手が来なければ5分で閉じ、合言葉を無効にする', async () => {
     const { host, code } = await createRoom();
     expect(await runDurableObjectAlarm(env.ROOMS.getByName(code))).toBe(true);
     expect(await host.closed).toBe(CLOSE.expired);
-    expect(await (await connect(`/rooms/${code}`)).closed).toBe(CLOSE.notFound);
+    expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
   });
 
   it('1人が抜けたら、もう1人も切断して部屋を閉じる', async () => {
     const { host, guest, code } = await startRoom();
     guest.socket.close(1000);
     expect(await host.closed).toBe(CLOSE.left);
-    expect(await (await connect(`/rooms/${code}`)).closed).toBe(CLOSE.notFound);
+    expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
   });
 
   it('終わった部屋の保存領域を消す', async () => {
@@ -163,8 +167,19 @@ describe('部屋', () => {
 });
 
 describe('入口', () => {
-  it.each(['', '?level=0', '?level=11', '?level=1.5', '?level=x'])('レベルの指定 %s を断る', async (query) => {
-    expect(await (await connect(`/rooms${query}`)).closed).toBe(CLOSE.invalid);
+  it.each([
+    '',
+    'skills=x',
+    query(null),
+    query({ ...HOST, control: 1 }),
+    query({ ...NEW_SKILLS, speed: 6 }),
+  ])('使えない振り分け %s を、部屋を作る人と参加する人の両方で断る', async (search) => {
+    expect(await (await connect(`/rooms?${search}`)).closed).toBe(CLOSE.invalid);
+    const { code } = await createRoom();
+    expect(await (await connect(`/rooms/${code}?${search}`)).closed).toBe(CLOSE.invalid);
+    // 断った後も、部屋は参加を待ったまま
+    const guest = await connect(`/rooms/${code}?${query(GUEST)}`);
+    expect(await guest.next()).toMatchObject({ kind: 'start' });
   });
 
   it('ほかのサイトと、WebSocket以外を断る', async () => {
@@ -176,7 +191,7 @@ describe('入口', () => {
   it('総当たりを接続元ごとに止める', async () => {
     const headers = { 'cf-connecting-ip': 'attacker' };
     const reasons = [];
-    for (let i = 0; i < 35; i++) reasons.push(await (await connect('/rooms/AAAAAA', headers)).closed);
+    for (let i = 0; i < 35; i++) reasons.push(await (await connect(`/rooms/AAAAAA?${query(GUEST)}`, headers)).closed);
     expect(reasons[0]).toBe(CLOSE.notFound);
     expect(reasons.at(-1)).toBe(CLOSE.busy);
   });
@@ -185,7 +200,7 @@ describe('入口', () => {
     const reasons = [];
     for (let i = 0; i < 35; i++) {
       const headers = { 'cf-connecting-ip': `2001:db8:1:2:${i}::1` };
-      reasons.push(await (await connect('/rooms/AAAAAA', headers)).closed);
+      reasons.push(await (await connect(`/rooms/AAAAAA?${query(GUEST)}`, headers)).closed);
     }
     expect(reasons.at(-1)).toBe(CLOSE.busy);
   });

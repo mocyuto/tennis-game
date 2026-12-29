@@ -4,12 +4,14 @@ import { seededRng } from './rng';
 import { MAX_LEVEL } from './shots';
 import {
   ABILITIES,
+  FRIEND_LEVEL,
   LEARNABLE_SHOTS,
   MAX_STAGE,
   NEW_SKILLS,
   addShotPoints,
   evenSkills,
   isUnlocked,
+  parseFriendSkills,
   pointsLeft,
   raiseSkill,
   randomSkills,
@@ -24,7 +26,7 @@ const raise = (level: number, ...choices: SkillChoice[]) =>
   choices.reduce<Skills>((skills, choice) => raiseSkill(level, skills, choice), NEW_SKILLS);
 
 describe('振り分け', () => {
-  it('友だちとの対戦では、球種を先に覚え、残りを均等に振り分ける', () => {
+  it('友だちとの対戦の初期値は、球種を先に覚え、残りを均等に振り分ける', () => {
     expect(evenSkills(1)).toEqual(NEW_SKILLS);
     for (let level = 1; level <= MAX_LEVEL; level++) {
       const skills = evenSkills(level);
@@ -32,6 +34,26 @@ describe('振り分け', () => {
       expect(pointsLeft(level, skills)).toBe(0);
       expect(Math.max(...stages) - Math.min(...stages)).toBeLessThanOrEqual(1);
       if (Math.max(...stages) > 0) expect(skills.shots).toEqual(LEARNABLE_SHOTS);
+    }
+  });
+
+  it('友だちとの対戦では、18ポイントまでの振り分けを受け付ける', () => {
+    expect(pointsLeft(FRIEND_LEVEL, NEW_SKILLS)).toBe(18);
+    const full: Skills = { ...NEW_SKILLS, speed: 5, stop: 5, forehand: 5, control: 1, shots: ['lob', 'drop'] };
+    expect(parseFriendSkills(full)).toEqual(full);
+    expect(parseFriendSkills(NEW_SKILLS)).toEqual(NEW_SKILLS);
+    // 練習でためたポイントの除外
+    expect(parseFriendSkills({ ...full, shotPoints: { flat: 300 } })).toEqual(full);
+    for (const broken of [
+      null,
+      {},
+      { ...full, control: 2 },
+      { ...NEW_SKILLS, speed: 6 },
+      { ...NEW_SKILLS, speed: -1 },
+      { ...NEW_SKILLS, shots: ['lob', 'lob'] },
+      { ...NEW_SKILLS, shots: ['constructor'] },
+    ]) {
+      expect(parseFriendSkills(broken)).toBeNull();
     }
   });
 

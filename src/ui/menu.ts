@@ -199,7 +199,9 @@ export class Menu {
 
   private open(html: string, progress: Progress): void {
     this.root.innerHTML = `<div class="card">${html}</div>`;
-    this.root.querySelector('.skill-slot')?.replaceWith(createSkillPanel(progress, this.onSkills));
+    this.root
+      .querySelector('.skill-slot')
+      ?.replaceWith(createSkillPanel(progress.level, progress.skills, (skills) => this.onSkills({ ...progress, skills })));
     this.root.hidden = false;
     this.root.scrollTop = 0;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-level]')) {

@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { MatchState, PlayerInput } from '../core/match';
 import { seededRng } from '../core/rng';
 import type { Side } from '../core/score';
+import { FRIEND_LEVEL, randomSkills, type Skills } from '../core/skills';
 import { groundDistance } from '../core/vec';
 import { createCpu } from '../cpu/cpu';
 import { HostedMatch, createFriendMatch, type TimedInput } from './hostedMatch';
 import { OnlineMatch, type Update } from './onlineMatch';
 
 const LEVEL = 6;
+const SKILLS: [Skills, Skills] = [randomSkills(FRIEND_LEVEL, seededRng(4)), randomSkills(FRIEND_LEVEL, seededRng(5))];
 const FRAME = 2;
 const BATCH = 4;
 
@@ -27,7 +29,7 @@ type Client = {
 
 // 片道delayの遅れ (tick) で通信する、2人とサーバーの試合
 function play(delay: (now: number) => number, until: (host: HostedMatch, now: number) => boolean) {
-  const host = new HostedMatch(LEVEL, seededRng(7));
+  const host = new HostedMatch(SKILLS, seededRng(7));
   const mail: { at: number; open: () => void }[] = [];
   // 順番は入れ替わらない
   const lastAt = [0, 0, 0, 0];
@@ -39,7 +41,7 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
   const clients = ([0, 1] as const).map((side): Client => {
     const send = (timed: TimedInput) => post(side, () => host.receive(side, timed, now));
     return {
-      match: new OnlineMatch(createFriendMatch(LEVEL), send),
+      match: new OnlineMatch(createFriendMatch(SKILLS), send),
       read: createCpu(0, LEVEL, seededRng(side + 1)),
       behind: 0,
       clock: side * 5000,
@@ -120,7 +122,7 @@ describe('通信に遅れがある試合', () => {
   }, 30_000);
 
   it('操作が届かない選手を止め、30秒で打ち切る', () => {
-    const host = new HostedMatch(LEVEL, seededRng(1));
+    const host = new HostedMatch(SKILLS, seededRng(1));
     const input: PlayerInput = { move: { x: 1, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
     host.receive(0, { tick: 1, at: 0, input }, 0);
     host.receive(1, { tick: 1, at: 0, input }, 0);
@@ -133,12 +135,12 @@ describe('通信に遅れがある試合', () => {
   });
 
   it('まだ来ていない人は、5分待つ', () => {
-    const host = new HostedMatch(LEVEL, seededRng(1));
+    const host = new HostedMatch(SKILLS, seededRng(1));
     expect([host.isAbandoned(300 * 120), host.isAbandoned(300 * 120 + 1)]).toEqual([false, true]);
   });
 
   it('先の時点を名乗る操作も、1秒以内に使う', () => {
-    const host = new HostedMatch(LEVEL, seededRng(1));
+    const host = new HostedMatch(SKILLS, seededRng(1));
     const input: PlayerInput = { move: { x: 1, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
     host.receive(0, { tick: 1e9, at: 0, input }, 0);
     host.advance(119);

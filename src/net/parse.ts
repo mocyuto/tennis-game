@@ -16,13 +16,6 @@ export const integer: Parser<number> = (value) => {
   return value as number;
 };
 
-export const between =
-  (min: number, max: number): Parser<number> =>
-  (value) => {
-    check(integer(value) >= min && integer(value) <= max);
-    return value as number;
-  };
-
 // 範囲外の数値は範囲内に補正
 export const within =
   (limit: number): Parser<number> =>

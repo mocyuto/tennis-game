@@ -29,7 +29,7 @@ import { MatchView } from './render/matchView';
 import { prefetchModels } from './render/model';
 import { CourtScene } from './render/scene';
 import { SHOT_COLORS } from './render/style';
-import { loadProgress, saveProgress } from './save/storage';
+import { loadFriendSkills, loadProgress, saveFriendSkills, saveProgress } from './save/storage';
 import { Hud } from './ui/hud';
 import { SERVES, STROKES } from './ui/labels';
 import { Lobby } from './ui/lobby';
@@ -61,11 +61,15 @@ const menu = new Menu(
   ONLINE ? () => showLobby() : null,
 );
 const lobby = new Lobby(element('menu'), {
-  onCreate: (level, tiebreak) => enter({ level, tiebreak }),
+  onCreate: (tiebreak) => enter({ tiebreak }),
   onJoin: (code) => enter({ code }),
   onLeave: () => showLobby(),
   onAgain: () => showLobby(),
   onBack: showMenu,
+  onSkills: (next) => {
+    friendSkills = next;
+    return saveFriendSkills(friendSkills);
+  },
 });
 const dressing = new Dressing(element('dressing'), scene, () => {
   showMenu();
@@ -74,6 +78,7 @@ const dressing = new Dressing(element('dressing'), scene, () => {
 const hero = new MenuHero(element('menu'), scene);
 
 let progress = loadProgress();
+let friendSkills = loadFriendSkills();
 let mode: 'menu' | 'match' | 'practice' | 'dressing' = 'menu';
 // 試合か練習の進行。nextは1ステップ分の進行で、finishedは終わって画面を切り替えたか
 type Game = {
@@ -132,7 +137,7 @@ function showStages(): void {
 
 function showLobby(error = '', code = ''): void {
   openMenu();
-  lobby.showEntry(progress.level, error, code);
+  lobby.showEntry(friendSkills, error, code);
   hero.show(dressing.look, 'cheer');
 }
 
@@ -193,6 +198,7 @@ function enter(entry: Entry): void {
   const entered = enterRoom(
     entry,
     dressing.look,
+    friendSkills,
     (message) => {
       if (room !== entered) return;
       if (message.kind === 'room') {
@@ -212,8 +218,8 @@ function enter(entry: Entry): void {
 // tick単位の端末の時計
 const clock = () => (performance.now() / 1000) * STEPS_PER_SECOND;
 
-function startOnline({ level, look, state }: ServerMessage & { kind: 'start' }, { send }: Room): void {
-  const match = new OnlineMatch(fromSnapshot(state, level), send);
+function startOnline({ look, skills, state }: ServerMessage & { kind: 'start' }, { send }: Room): void {
+  const match = new OnlineMatch(fromSnapshot(state, skills), send);
   online = match;
   start(
     'match',
@@ -233,7 +239,8 @@ function startOnline({ level, look, state }: ServerMessage & { kind: 'start' }, 
 // サーバーで決まった結果の反映
 function receive({ state, gap }: ServerMessage & { kind: 'state' }): void {
   if (!online || !game) return;
-  const official = fromSnapshot(state, game.state.players[0].level);
+  const [me, rival] = game.state.players;
+  const official = fromSnapshot(state, [me.skills, rival.skills]);
   const { retraced, undone, events } = online.receive(official, gap, clock());
   game.state = online.state;
   game.previous = online.previous;

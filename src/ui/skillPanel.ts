@@ -1,4 +1,3 @@
-import type { Progress } from '../core/progress';
 import {
   ABILITIES,
   LEARNABLE_SHOTS,
@@ -9,6 +8,7 @@ import {
   resetSkills,
   type Ability,
   type SkillChoice,
+  type Skills,
 } from '../core/skills';
 import { SHOT_COLORS } from '../render/style';
 import { SHOT_LABELS } from './labels';
@@ -24,11 +24,10 @@ const ABILITY_LABELS: Record<Ability, { name: string; effect: string }> = {
 
 // スキルポイントの振り分け。onChangeは保存の成否を返す
 export function createSkillPanel(
-  progress: Progress,
-  onChange: (progress: Progress) => boolean,
+  level: number,
+  skills: Skills,
+  onChange: (skills: Skills) => boolean,
 ): HTMLElement {
-  const { level } = progress;
-  let { skills } = progress;
   let saved = true;
   const root = document.createElement('section');
   root.className = 'skills';
@@ -51,10 +50,10 @@ export function createSkillPanel(
           aria-disabled="${left < 1 || known}">${known ? '習得済み' : '覚える'}</button></li>`;
   };
 
-  const update = (next: typeof skills, pressed: string) => {
+  const update = (next: Skills, pressed: string) => {
     if (next === skills) return;
     skills = next;
-    saved = onChange({ ...progress, skills });
+    saved = onChange(skills);
     render();
     // 描き直しで外れるフォーカスの復元。続けて押しても別のボタンが動かないよう、押したボタンに固定
     root.querySelector<HTMLElement>(pressed)!.focus({ preventScroll: true });

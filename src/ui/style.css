@@ -614,15 +614,6 @@ kbd {
   font-size: 16px;
 }
 
-/* 形式とレベルの下に、横幅いっぱいのボタン */
-#menu .create {
-  flex-wrap: wrap;
-}
-
-#menu .create button {
-  flex-basis: 100%;
-}
-
 #menu .enter button:enabled {
   --face: #ffb52e;
   --edge: #d9801a;
@@ -640,10 +631,6 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 20px;
-}
-
-#menu .create select {
-  flex: auto;
 }
 
 #menu .enter input {

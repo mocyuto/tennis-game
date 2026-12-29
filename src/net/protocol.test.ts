@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { MatchState } from '../core/match';
 import { mirrorInput } from '../core/mirror';
 import { seededRng } from '../core/rng';
+import { FRIEND_LEVEL, NEW_SKILLS, evenSkills, randomSkills, type Skills } from '../core/skills';
 import { createCpu } from '../cpu/cpu';
 import { DEFAULT_LOOK } from '../render/look';
 import { HostedMatch, createFriendMatch } from './hostedMatch';
 import { fromSnapshot, parseClientMessage, parseServerMessage, toSnapshot } from './protocol';
 
+const SKILLS: [Skills, Skills] = [evenSkills(FRIEND_LEVEL), randomSkills(FRIEND_LEVEL, seededRng(4))];
 const INPUT = { move: { x: 0, z: -1 }, aim: { x: 2, z: -9 }, shot: 'topspin' };
 const message = (input: unknown) => JSON.stringify({ kind: 'input', tick: 8, at: 1.5, input });
 
@@ -48,7 +50,7 @@ describe('端末から届くデータ', () => {
 
 describe('サーバーから届くデータ', () => {
   const play = () => {
-    const match = new HostedMatch(5, seededRng(1));
+    const match = new HostedMatch(SKILLS, seededRng(1));
     const cpus = [createCpu(0, 5, seededRng(2)), createCpu(1, 5, seededRng(3))] as const;
     const states: MatchState[] = [];
     for (let now = 1; now < 120 * 60; now++) {
@@ -66,23 +68,24 @@ describe('サーバーから届くデータ', () => {
       const sent = { kind: 'state', gap: 1.5, state: toSnapshot(state) };
       const text = JSON.stringify(sent);
       expect(parseServerMessage(text)).toEqual(JSON.parse(text));
-      expect(fromSnapshot(sent.state, 5)).toEqual(state);
+      expect(fromSnapshot(sent.state, SKILLS)).toEqual(state);
       for (const { kind } of [...state.events, { kind: state.phase.name }]) kinds.add(kind);
     }
     expect([...kinds].sort()).toEqual(['bounce', 'fault', 'hit', 'over', 'pause', 'point', 'rally', 'serve']);
   });
 
   it('試合の形式を受け取る', () => {
-    const state = toSnapshot(createFriendMatch(5, true));
-    const start = parseServerMessage(JSON.stringify({ kind: 'start', level: 5, look: DEFAULT_LOOK, state }));
+    const state = toSnapshot(createFriendMatch(SKILLS, true));
+    const start = parseServerMessage(JSON.stringify({ kind: 'start', look: DEFAULT_LOOK, skills: SKILLS, state }));
     expect(start).toMatchObject({ state: { score: { tiebreak: true } } });
   });
 
-  it('相手の見た目は、選べるものだけを受け取る', () => {
-    const state = toSnapshot(new HostedMatch(5, seededRng(1)).state);
+  it('相手の見た目は選べるものだけを、振り分けは2人分を受け取る', () => {
+    const state = toSnapshot(new HostedMatch(SKILLS, seededRng(1)).state);
     const look = { ...DEFAULT_LOOK, wear: 'red', hairColor: '<b>' };
-    const start = parseServerMessage(JSON.stringify({ kind: 'start', level: 5, look, state }));
-    expect(start).toMatchObject({ look: { ...DEFAULT_LOOK, wear: 'red' } });
+    const skills = [evenSkills(FRIEND_LEVEL), { ...NEW_SKILLS, speed: 5 }];
+    const start = parseServerMessage(JSON.stringify({ kind: 'start', look, skills, state }));
+    expect(start).toMatchObject({ look: { ...DEFAULT_LOOK, wear: 'red' }, skills });
   });
 
   it.each([
@@ -90,7 +93,12 @@ describe('サーバーから届くデータ', () => {
     '{"kind":"ready"}',
     '{"kind":"toString"}',
     '{"kind":"state","gap":0,"state":{}}',
-    JSON.stringify({ kind: 'start', level: 11, look: DEFAULT_LOOK, state: toSnapshot(createFriendMatch(5)) }),
+    JSON.stringify({
+      kind: 'start',
+      look: DEFAULT_LOOK,
+      skills: [NEW_SKILLS, { ...NEW_SKILLS, speed: 6 }],
+      state: toSnapshot(createFriendMatch(SKILLS)),
+    }),
   ])('想定外のデータ %s を断る', (data) => {
     expect(parseServerMessage(data)).toBeNull();
   });

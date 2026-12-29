@@ -1,13 +1,12 @@
 import type { LossReason, MatchBall, MatchEvent, MatchState, Phase, Player, ShotEvent } from '../core/match';
 import type { Point } from '../core/player';
 import type { Score, Side } from '../core/score';
-import { MAX_LEVEL, MIN_LEVEL, SHOT_TYPES } from '../core/shots';
-import { evenSkills } from '../core/skills';
+import { SHOT_TYPES } from '../core/shots';
+import { FRIEND_LEVEL, parseFriendSkills, type Skills } from '../core/skills';
 import type { Vec3 } from '../core/vec';
 import { DEFAULT_LOOK, parseLook, type Look } from '../render/look';
 import type { TimedInput } from './hostedMatch';
 import {
-  between,
   boolean,
   integer,
   list,
@@ -30,8 +29,8 @@ type Snapshot = Omit<MatchState, 'players'> & { players: [MovingPlayer, MovingPl
 export type ClientMessage = { kind: 'input' } & TimedInput;
 export type ServerMessage =
   | { kind: 'room'; code: string }
-  // lookは相手の見た目
-  | { kind: 'start'; level: number; look: Look; state: Snapshot }
+  // lookは相手の見た目。skillsは、受け取る人、相手の順
+  | { kind: 'start'; look: Look; skills: [Skills, Skills]; state: Snapshot }
   // gapは、受け取る端末の時計とのずれ
   | { kind: 'state'; gap: number | null; state: Snapshot };
 
@@ -128,10 +127,15 @@ const clientMessage = tagged<ClientMessage, 'kind'>('kind', {
 });
 
 const look: Parser<Look> = (value) => parseLook(value) ?? DEFAULT_LOOK;
+const skills: Parser<Skills> = (value) => {
+  const parsed = parseFriendSkills(value);
+  if (!parsed) throw new TypeError('unexpected skills');
+  return parsed;
+};
 
 const serverMessage = tagged<ServerMessage, 'kind'>('kind', {
   room: object({ code: matching(CODE) }),
-  start: object({ level: between(MIN_LEVEL, MAX_LEVEL), look, state: snapshot }),
+  start: object({ look, skills: pair(skills), state: snapshot }),
   state: object({ gap: nullable(number), state: snapshot }),
 });
 
@@ -147,6 +151,8 @@ function parse<T>(data: unknown, parser: Parser<T>, maxLength: number): T | null
 
 export const parseClientMessage = (data: unknown): ClientMessage | null =>
   parse(data, clientMessage, MAX_CLIENT_LENGTH);
+// 接続するときに送る、自分の振り分け
+export const parseSentSkills = (data: unknown): Skills | null => parse(data, skills, MAX_CLIENT_LENGTH);
 export const parseServerMessage = (data: unknown): ServerMessage | null =>
   parse(data, serverMessage, MAX_SERVER_LENGTH);
 
@@ -155,8 +161,7 @@ export function toSnapshot(state: MatchState): Snapshot {
   return { ...state, players: [strip(state.players[0]), strip(state.players[1])] };
 }
 
-export function fromSnapshot(state: Snapshot, level: number): MatchState {
-  const skills = evenSkills(level);
-  const [a, b] = state.players;
-  return { ...state, players: [{ ...a, level, skills }, { ...b, level, skills }] };
+export function fromSnapshot(state: Snapshot, skills: [Skills, Skills]): MatchState {
+  const player = (side: Side): Player => ({ ...state.players[side], level: FRIEND_LEVEL, skills: skills[side] });
+  return { ...state, players: [player(0), player(1)] };
 }
