@@ -22,7 +22,7 @@ const COUNT_MS = 10_000;
 // 試合を進めて結果を送る間隔
 const ADVANCE_MS = 1000 / 30;
 
-// 相手の再接続を待っていることを伝える間隔
+// 相手が戻るのを待っていることを伝える間隔
 const TELL_MS = 1000;
 // 1試合に1人が戻れる回数。負けそうなポイントのやり直しを繰り返すのを防ぐ上限
 const MAX_RETURNS = 10;
@@ -30,6 +30,7 @@ const MAX_RETURNS = 10;
 // keyは、切れた人が戻るときの合い鍵。送らない古いページは戻れない
 type Entry = { key: string | null; skills: string; look: Look; returns: number };
 // 切断やサーバーの再起動の後も、続きから始めるための保存内容。試合が終われば消去。
+// checkpointは、2人がそろって始めるまでnull。
 // サーバーの更新をまたぐため、skillsとcheckpointはJSONのまま残し、使うときに検査
 type Saved = { entries: Entry[]; tiebreak: boolean; checkpoint: string | null; endsAt: number };
 const NOBODY: Saved = { entries: [], tiebreak: false, checkpoint: null, endsAt: 0 };
@@ -96,11 +97,9 @@ export class Room extends DurableObject<Env> {
     const [, path, code = ''] = pathname.split('/');
     const { saved } = this;
     const key = keyOf(searchParams);
-    const playing = saved.entries.length === 2;
-    const known = playing && key ? saved.entries.findIndex((entry) => entry.key === key) : -1;
+    const known = key ? saved.entries.findIndex((entry) => entry.key === key) : -1;
     // 戻った人のほかは、まだ誰もいない部屋を作るか、1人が待つ部屋に入るだけ
-    const open = saved.entries.length === Number(path) && (path === '0' || this.player(0) !== undefined);
-    if (known < 0 && !open) return new Response(null, { status: 409 });
+    if (known < 0 && saved.entries.length !== Number(path)) return new Response(null, { status: 409 });
     if (known >= 0 && saved.entries[known]!.returns >= MAX_RETURNS) {
       await this.end(CLOSE.left);
       return new Response(null, { status: 409 });
@@ -116,20 +115,19 @@ export class Room extends DurableObject<Env> {
       const entry: Entry = { key, skills: searchParams.get('skills') ?? '', look, returns: 0 };
       const tiebreak = side === 0 ? searchParams.get('tiebreak') === '1' : saved.tiebreak;
       this.save({ ...saved, entries: [...saved.entries, entry], tiebreak, endsAt: Date.now() + MATCH_MS });
-    } else {
+      await this.ctx.storage.setAlarm(Date.now() + WAIT_MS);
+    } else if (saved.checkpoint !== null) {
       const count = (entry: Entry, i: number) => (i === side ? { ...entry, returns: entry.returns + 1 } : entry);
       this.save({ ...saved, entries: saved.entries.map(count) });
     }
-    if (this.saved.entries.length === 1) {
-      this.send(0, { kind: 'room', code });
-      await this.ctx.storage.setAlarm(Date.now() + WAIT_MS);
-    } else if (this.player(0) && this.player(1)) await this.start();
+    if (this.saved.entries.length === 1) this.send(0, { kind: 'room', code });
+    else if (this.player(0) && this.player(1)) await this.start();
     else await this.pause();
     return upgrade(client);
   }
 
   override alarm(): Promise<void> {
-    if (this.player(0) && this.player(1)) return this.end(CLOSE.timeUp);
+    if (this.match?.ready) return this.end(CLOSE.timeUp);
     return this.end(this.saved.entries.length > 1 ? CLOSE.left : CLOSE.expired);
   }
 
@@ -146,7 +144,15 @@ export class Room extends DurableObject<Env> {
       socket.close(CLOSE.invalid);
       return this.end(CLOSE.left);
     }
-    if (this.match) this.match.receive(side, message, this.now());
+    if (this.match) {
+      const { ready } = this.match;
+      this.match.receive(side, message, this.now());
+      if (ready || !this.match.ready) return;
+      const { checkpoint, endsAt } = this.saved;
+      if (checkpoint !== null) return;
+      this.saveCheckpoint(this.match);
+      await this.ctx.storage.setAlarm(endsAt);
+    }
     // 接続だけが残り、進めていた試合が失われた部屋
     else if (this.player(0) && this.player(1)) await this.start();
   }
@@ -164,7 +170,7 @@ export class Room extends DurableObject<Env> {
   private async lose(socket: WebSocket, code?: number): Promise<void> {
     // 新しい接続に切り替わった後の、前の接続
     if (this.player(this.sideOf(socket))) return;
-    if (this.saved.entries.length < 2 || (code !== undefined && LEAVING.includes(code))) await this.end(CLOSE.left);
+    if (code !== undefined && LEAVING.includes(code)) await this.end(CLOSE.left);
     else if (this.match) await this.pause();
   }
 
@@ -177,7 +183,6 @@ export class Room extends DurableObject<Env> {
     if (!host || !guest || from === null) return this.end(CLOSE.invalid);
 
     const match = new HostedMatch([host, guest], Math.random, tiebreak, from);
-    if (!from) this.saveCheckpoint(match);
     this.match = match;
     this.startedAt = Date.now();
     this.sendEach((side) => {
@@ -191,21 +196,27 @@ export class Room extends DurableObject<Env> {
       };
     });
     this.repeat(() => this.advance(match), ADVANCE_MS);
-    await this.ctx.storage.setAlarm(endsAt);
+    // 初めての開始では、2人の操作が届くまで、参加したときに決めた期限のまま
+    if (from) await this.ctx.storage.setAlarm(endsAt);
   }
 
   // 切れた人が戻るまでの中断
   private async pause(): Promise<void> {
-    const { entries, endsAt } = this.saved;
+    const { entries, checkpoint, endsAt } = this.saved;
     // 合い鍵がなく、戻れない人
     if (entries.some(({ key }, side) => !key && !this.player(side as Side))) return this.end(CLOSE.left);
     this.match = null;
-    const tell = () => this.sendEach(() => ({ kind: 'wait' }));
-    tell();
+    // 始まる前と、中断中に入り直したときは、先に決まった期限のまま
+    let limit = (await this.ctx.storage.getAlarm()) ?? endsAt;
+    if (checkpoint !== null) limit = Math.min(Date.now() + RETURN_MS, limit);
+    const tell = () => {
+      // 誰もいない間は、無料枠を使わないための休止
+      if (!this.player(0) && !this.player(1)) return clearInterval(this.timer);
+      this.sendEach(() => ({ kind: 'wait', left: Math.ceil((limit - Date.now()) / 1000) }));
+    };
     this.repeat(tell, TELL_MS);
-    // 中断中に入り直しても、先に決まった期限のまま
-    const limit = (await this.ctx.storage.getAlarm()) ?? endsAt;
-    await this.ctx.storage.setAlarm(Math.min(Date.now() + RETURN_MS, limit));
+    tell();
+    await this.ctx.storage.setAlarm(limit);
   }
 
   private advance(match: HostedMatch): void {

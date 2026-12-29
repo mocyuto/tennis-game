@@ -33,8 +33,8 @@ export type ServerMessage =
   | { kind: 'start'; look: Look; skills: [Skills, Skills]; state: Snapshot }
   // gapは、受け取る端末の時計とのずれ
   | { kind: 'state'; gap: number | null; state: Snapshot }
-  // 相手の再接続待ち。試合の再開は、もう1度のstart
-  | { kind: 'wait' };
+  // 相手が戻るのを待っている間。leftは残りの秒数。試合の開始か再開は、次のstart
+  | { kind: 'wait'; left: number };
 
 // 切断するときの理由
 export const CLOSE = {
@@ -54,7 +54,7 @@ export const CLOSE = {
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 
-// 相手を待つ時間と、1試合の上限
+// 相手の参加と、2人がそろって始めるのを待つ時間、1試合の上限
 export const WAIT_MS = 5 * 60_000;
 export const MATCH_MS = 30 * 60_000;
 // 何も届かない相手を切れたとみなすまでと、再接続を待つ時間
@@ -148,7 +148,7 @@ const serverMessage = tagged<ServerMessage, 'kind'>('kind', {
   room: object({ code: matching(CODE) }),
   start: object({ look, skills: pair(skills), state: snapshot }),
   state: object({ gap: nullable(number), state: snapshot }),
-  wait: object({}),
+  wait: object({ left: integer }),
 });
 
 const checkpoint = object<Checkpoint>({ score, server: side, stamina: pair(number) });

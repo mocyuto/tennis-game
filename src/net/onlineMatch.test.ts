@@ -141,9 +141,17 @@ describe('通信に遅れがある試合', () => {
     expect([host.silentSides(600), host.silentSides(601)]).toEqual([[], [1]]);
   });
 
-  it('まだ来ていない人は、5分待つ', () => {
+  it('相手の操作が届き始めるまで、サーブを打てない', () => {
     const host = new HostedMatch(SKILLS, seededRng(1));
-    expect([host.silentSides(300 * 120), host.silentSides(300 * 120 + 1)]).toEqual([[], [0, 1]]);
+    const serve = (now: number) => {
+      const input: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: 0, z: -5 }, shot: 'flatServe' };
+      host.receive(0, { tick: now, at: 0, input }, now);
+      host.advance(now + 10);
+      return [host.ready, host.state.phase];
+    };
+    expect(serve(1)).toEqual([false, { name: 'serve', windup: null }]);
+    host.receive(1, { tick: 20, at: 0, input: { move: { x: 0, z: 0 }, aim: { x: 0, z: -9 }, shot: null } }, 20);
+    expect(serve(21)).toMatchObject([true, { name: 'serve', windup: { type: 'flatServe' } }]);
   });
 
   it('先の時点を名乗る操作も、1秒以内に使う', () => {
@@ -199,7 +207,7 @@ describe('途中からの再開', () => {
     expect(host.state.score).toEqual(score);
   });
 
-  it('再開した後は、最初の操作も5秒までしか待たない', () => {
+  it('始まってから操作が届かない人も、5秒で切れたとみなす', () => {
     const host = resume(checkpointOf(createFriendMatch(SKILLS)));
     expect([host.silentSides(600), host.silentSides(601)]).toEqual([[], [0, 1]]);
   });

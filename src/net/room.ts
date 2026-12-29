@@ -5,6 +5,7 @@ import {
   CLOSE,
   RETURN_MS,
   SILENCE_MS,
+  WAIT_MS,
   parseServerMessage,
   type ClientMessage,
   type ServerMessage,
@@ -29,9 +30,9 @@ const REASONS: Record<number, string> = {
   [CLOSE.left]: '相手との接続が切れました。',
   [CLOSE.busy]: '混み合っています。1分ほど待ってください。',
 };
-const TOO_LATE = '1分以内に再接続できなかったため、試合を終わりました。';
-const GONE = '切れている間に部屋が閉じたため、試合を終わりました。';
-// 試合中でも、つなぎ直さない切断
+const TOO_LATE = '再接続できませんでした。通信の状態を確認してください。';
+const GONE = '切れている間に、部屋が閉じました。';
+// 部屋に入った後でも、つなぎ直さない切断
 const FINAL: number[] = [CLOSE.over, CLOSE.invalid, CLOSE.notFound, CLOSE.expired, CLOSE.timeUp, CLOSE.left];
 
 // 新しい部屋の形式、または相手の部屋の合言葉
@@ -44,7 +45,7 @@ export type Room = {
   leave: () => void;
 };
 
-// 試合中に切れたら、自動でつなぎ直す。onLostは、つなぎ直している間に何度か呼ぶ
+// 部屋に入った後に切れたら、自動でつなぎ直す。onLostは、つなぎ直している間に何度か呼ぶ
 export function enterRoom(
   entry: Entry,
   look: Look,
@@ -58,59 +59,79 @@ export function enterRoom(
   if ('tiebreak' in entry && entry.tiebreak) params.set('tiebreak', '1');
   let path = 'code' in entry ? `/rooms/${encodeURIComponent(entry.code)}` : '/rooms';
   let socket: WebSocket;
-  let playing = false;
+  // waitingは、部屋を作って相手を待つ間。何も届かないのが普通
+  let stage: 'entering' | 'waiting' | 'playing' = 'entering';
   let lostAt: number | null = null;
+  // つなぎ直しを諦めるまでの時間。サーバーが席を残す時間に合わせた値
+  let limit = WAIT_MS;
   let timer = 0;
 
   const drop = (code?: number) => {
     clearTimeout(timer);
-    document.removeEventListener('visibilitychange', connect);
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.close(code);
   };
-  const end = (reason: string) => {
+  const close = () => {
+    document.removeEventListener('visibilitychange', comeBack);
     drop();
+  };
+  const end = (reason: string) => {
+    close();
     onEnd(reason);
   };
   const lose = () => {
     drop(CLOSE.retry);
     const first = lostAt === null;
     lostAt ??= performance.now();
-    if (performance.now() - lostAt >= RETURN_MS) return onEnd(TOO_LATE);
+    if (performance.now() - lostAt >= limit) {
+      // 画面を離れていれば、戻ってからもう1度試すまで保留
+      if (!document.hidden) end(TOO_LATE);
+      return;
+    }
     onLost();
     if (first) connect();
     else timer = window.setTimeout(connect, RETRY_MS);
   };
+  // 画面に戻ったときの、すぐのつなぎ直し。離れていた時間は、諦めるまでの時間に含めない。
+  // 相手を待つ間は、離れているうちに切れても分からないため、切れていなくても実行
+  const comeBack = () => {
+    if (document.hidden || (stage !== 'waiting' && lostAt === null)) return;
+    lostAt = null;
+    lose();
+  };
 
   function connect(): void {
     // 画面を離れている間は操作を送れないため、戻ってからの再接続
-    if (playing && document.hidden) {
-      document.addEventListener('visibilitychange', connect, { once: true });
-      return;
-    }
+    if (stage === 'playing' && document.hidden) return;
     let opened = false;
     socket = new WebSocket(`${SERVER_URL}${path}?${params}`);
-    timer = window.setTimeout(playing ? lose : () => socket.close(), CONNECT_TIMEOUT);
+    timer = window.setTimeout(stage === 'entering' ? () => socket.close() : lose, CONNECT_TIMEOUT);
     socket.onopen = () => (opened = true);
     socket.onmessage = ({ data }) => {
       clearTimeout(timer);
       const message = parseServerMessage(data);
       if (!message) return end(OUTDATED);
-      if (message.kind === 'room') path = `/rooms/${message.code}`;
-      else {
-        playing = true;
-        lostAt = null;
+      lostAt = null;
+      if (message.kind === 'room') {
+        stage = 'waiting';
+        path = `/rooms/${message.code}`;
+      } else {
+        stage = 'playing';
+        limit = message.kind === 'wait' ? message.left * 1000 : RETURN_MS;
         timer = window.setTimeout(lose, SILENCE_MS);
       }
       onMessage(message);
     };
     socket.onclose = ({ code }) => {
-      if (playing && !FINAL.includes(code)) return lose();
-      if (playing && code === CLOSE.notFound) return end(GONE);
+      if (stage !== 'entering') {
+        if (!FINAL.includes(code)) return lose();
+        if (code === CLOSE.notFound) return end(GONE);
+      }
       const lost = opened ? 'サーバーとの接続が切れました。' : 'サーバーにつながりません。通信の状態を確認してください。';
       end(REASONS[code] ?? lost);
     };
   }
+  document.addEventListener('visibilitychange', comeBack);
   connect();
 
   return {
@@ -118,7 +139,7 @@ export function enterRoom(
       const message: ClientMessage = { kind: 'input', ...timed };
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     },
-    close: () => drop(),
+    close,
     leave: () => socket.close(CLOSE.over),
   };
 }
