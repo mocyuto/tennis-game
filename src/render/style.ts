@@ -1,3 +1,4 @@
+import { TIRED_BELOW } from '../core/player';
 import type { ShotType } from '../core/shots';
 
 export const SHOT_COLORS: Record<ShotType, string> = {
@@ -10,3 +11,7 @@ export const SHOT_COLORS: Record<ShotType, string> = {
   sliceServe: '#4FC3F7',
   kickServe: '#7CE577',
 };
+
+// 体力の残りの色。疲れ始めるとオレンジ、残りわずかで赤
+export const staminaColor = (stamina: number): string =>
+  stamina > TIRED_BELOW ? '#7ce577' : stamina > 0.2 ? '#ff8a3d' : '#ff5252';

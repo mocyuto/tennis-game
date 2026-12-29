@@ -76,6 +76,16 @@ describe('練習', () => {
     expect(serve.match.phase).toEqual({ name: 'serve', windup: null });
   });
 
+  it('体力は1球ごとに満タンに戻る', () => {
+    const stage = stageOf('topspin');
+    const input = player(stage);
+    let practice = createPractice(stage, NEW_SKILLS);
+    while (practice.phase.name !== 'result') practice = stepPractice(practice, input(practice), PERFECT);
+    expect(practice.match.players[0].stamina).toBeLessThan(1);
+    while (practice.phase.name === 'result') practice = stepPractice(practice, IDLE, PERFECT);
+    expect(practice.match.players[0].stamina).toBe(1);
+  });
+
   it('次の球が出る前に押した球種は取り消す', () => {
     const stage = stageOf('lob');
     const input = player(stage);

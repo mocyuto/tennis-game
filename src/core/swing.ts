@@ -10,6 +10,8 @@ const CONTROL_ERROR = [3, 2] as const;
 const POWER_ERROR = [1, 0.5] as const;
 const SHOT_ERROR = [1, 0.7] as const;
 const SECOND_SERVE = { speed: 0.8, error: 0.7 };
+// 体力が空になったときに増えるばらつきの割合
+const TIRED_ERROR = 0.8;
 
 export type HitKind = 'stroke' | 'volley' | 'smash' | 'serve';
 
@@ -31,6 +33,8 @@ export type Swing = {
   aim: AimPoint;
   // 打つ瞬間の速さの割合。0で停止、1で全速
   moving: number;
+  // 疲れの度合い (0〜1)
+  tired: number;
   secondServe: boolean;
 };
 
@@ -46,7 +50,7 @@ export function plan({ type, kind, skills, position, aim, moving, secondServe }:
   });
 }
 
-// 安定感、球種の段階、動きに応じたばらつきの適用
+// 安定感、球種の段階、動き、疲れに応じたばらつきの適用
 export function scatter(launch: Launch, swing: Swing, rng: Rng): Launch {
   const { launch: base, error, moving } = SHOTS[swing.type];
   const scale =
@@ -54,6 +58,7 @@ export function scatter(launch: Launch, swing: Swing, rng: Rng): Launch {
     atStage(SHOT_ERROR, swing.shotStage) *
     ('speedKmh' in base ? atStage(POWER_ERROR, swing.skills.power) : 1) *
     (1 + moving.error * swing.moving) *
+    (1 + TIRED_ERROR * swing.tired) *
     (swing.secondServe ? SECOND_SERVE.error : 1);
   const degrees = (Math.PI / 180) * scale * KINDS[swing.kind].error;
 

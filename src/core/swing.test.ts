@@ -37,7 +37,7 @@ const stroke = (type: ShotType, stage: number, moving: number): Swing => {
   const { z, y, aim } = TARGETS[type]!;
   const position = { x: 0, y, z };
   const skills = { power: stage, control: stage };
-  return { type, skills, position, aim, moving, kind: 'stroke', shotStage: 0, secondServe: false };
+  return { type, skills, position, aim, moving, tired: 0, kind: 'stroke', shotStage: 0, secondServe: false };
 };
 const smash = (stage: number, z: number, y: number, moving = 0): Swing => ({
   ...stroke('flat', stage, moving),
@@ -57,6 +57,7 @@ const serve = (
   position: { x: 0.8, y: type === 'flatServe' ? 2.75 : 2.7, z: HALF_LENGTH },
   aim,
   moving: 0,
+  tired: 0,
   kind: 'serve',
   shotStage: 0,
   secondServe,
@@ -142,6 +143,16 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
   it('球威を上げてもロブのミス率は変わらない', () => {
     const lob = (power: number) => missRate({ ...stroke('lob', 2, 0), skills: { power, control: 2 } });
     expect(lob(5)).toBe(lob(0));
+  });
+
+  it.each<[ShotType, number, number]>([
+    ['topspin', 0, 16],
+    ['topspin', 5, 3],
+  ])('疲れると、%s %i段階の停止%i%%からミスが増える', (type, stage, fresh) => {
+    const at = (tired: number) => missRate({ ...stroke(type, stage, 0), tired });
+    expect(Math.abs(at(0) - fresh)).toBeLessThan(4);
+    expect(at(0.5)).toBeGreaterThan(at(0));
+    expect(at(1)).toBeGreaterThan(at(0.5) + 4);
   });
 
   it('セカンドサーブは入りやすい', () => {
@@ -230,9 +241,10 @@ describe('移動', () => {
   const still: Runner = {
     position: { x: -5, z: 12 },
     velocity: { x: 0, z: 0 },
-    skills: { speed: 0, stop: 0 },
+    skills: { speed: 0, stop: 0, stamina: 0 },
+    stamina: 1,
   };
-  const withSkills = (speed: number, stop: number): Runner => ({ ...still, skills: { speed, stop } });
+  const withSkills = (speed: number, stop: number): Runner => ({ ...still, skills: { ...still.skills, speed, stop } });
 
   it('0.5秒で全速になり、0.2秒で止まる', () => {
     const running = run(still, 1, 61);
@@ -257,6 +269,13 @@ describe('移動', () => {
     expect(stopped.position.x - running.position.x).toBeLessThan(0.25);
     // 走り出しは変わらない
     expect(running.position).toEqual(run(still, 1, 61).position);
+  });
+
+  it('体力が半分を切ると遅くなり、空では25%落ちる', () => {
+    const top = (stamina: number) => run({ ...still, stamina }, 1, 61).velocity.x;
+    expect(top(0.5)).toBeCloseTo(5.4);
+    expect(top(0.25)).toBeCloseTo(5.4 * 0.875);
+    expect(top(0)).toBeCloseTo(5.4 * 0.75);
   });
 
   it('コートの外周とネットを越えない', () => {

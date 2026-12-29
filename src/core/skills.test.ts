@@ -158,8 +158,15 @@ describe('保存データの検証', () => {
   it('フォアハンドとバックハンドがない頃の保存データは、振り分けを残して0段階になる', () => {
     const skills = { speed: 1, power: 2, stop: 0, control: 2, shots: ['lob'] };
     const progress = parseProgress({ level: 7, xp: 10, skills })!;
-    expect(progress).toEqual({ level: 7, xp: 10, skills: { ...skills, forehand: 0, backhand: 0, shotPoints: {} } });
+    expect(progress).toEqual({ level: 7, xp: 10, skills: { ...NEW_SKILLS, ...skills } });
     expect(pointsLeft(7, progress.skills)).toBe(6);
+  });
+
+  it('体力がない頃の保存データは、CPU戦も友だちとの対戦も、振り分けを残して0段階になる', () => {
+    const { stamina: _, ...skills } = { ...NEW_SKILLS, speed: 2, forehand: 3, shots: ['lob'] };
+    expect(parseProgress({ level: 7, xp: 10, skills })!.skills).toEqual({ ...skills, stamina: 0 });
+    expect(parseFriendSkills(skills)).toEqual({ ...skills, stamina: 0 });
+    expect(parseFriendSkills({ ...skills, stamina: null })).toBeNull();
   });
 
   it.each([

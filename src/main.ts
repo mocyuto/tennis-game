@@ -118,7 +118,7 @@ function show(next: typeof mode): void {
   hud.show(mode === 'match' || mode === 'practice' ? mode : null, online ? '相手' : 'CPU');
   pad?.setVisible(playing);
   dressing.setActive(mode === 'dressing');
-  matchView.setVisible(playing);
+  matchView.setVisible(playing, mode === 'match');
   scene.setAim(null);
   scene.setTarget(null);
   scene.setPanel(mode === 'dressing');

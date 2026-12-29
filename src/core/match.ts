@@ -1,7 +1,7 @@
 import type { AimPoint } from './aim';
 import { BALL_RADIUS, STEPS_PER_SECOND, crossNet, stepBall, type Ball } from './ball';
 import { HALF_LENGTH, NET_POST_X, SERVICE_LINE, SINGLES_HALF_WIDTH } from './court';
-import { moveBody, runRatio, type Body, type Point } from './player';
+import { moveBody, restStamina, runRatio, spendStamina, tiredness, type Body, type Point } from './player';
 import type { Rng } from './rng';
 import {
   NEW_SCORE,
@@ -41,6 +41,8 @@ export type PlayerInput = { move: Point; aim: AimPoint; shot: ShotType | null };
 export type Player = Body & {
   level: number;
   skills: Skills;
+  // 体力の残り (0〜1)
+  stamina: number;
   // 予約済みの球種。球が届いた瞬間に使用
   reserved: ShotType | null;
   // 直近に打った時刻と打ち方
@@ -127,6 +129,7 @@ export function createMatch(
     velocity: { x: 0, z: 0 },
     level: levels[side],
     skills: skills[side],
+    stamina: 1,
     reserved: null,
     lastHit: null,
   });
@@ -146,7 +149,10 @@ export function createMatch(
 function movePlayer(state: MatchState, side: Side, input: PlayerInput): Player {
   const player = state.players[side];
   if (state.phase.name !== 'serve' || side !== state.server) {
-    return { ...player, ...moveBody(player, input.move, endOf(side)) };
+    const moved = { ...player, ...moveBody(player, input.move, endOf(side)) };
+    if (state.phase.name !== 'rally') return moved;
+    const distance = Math.hypot(moved.velocity.x, moved.velocity.z) / STEPS_PER_SECOND;
+    return { ...moved, stamina: spendStamina(moved, { distance }) };
   }
   // サーブ前は、ベースラインの後ろでの左右調整のみ
   if (state.phase.windup) return { ...player, velocity: { x: 0, z: 0 } };
@@ -216,6 +222,7 @@ function launchBall(
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),
+      tired: tiredness(player),
       secondServe: kind === 'serve' && state.secondServe,
     },
     rng,
@@ -224,6 +231,7 @@ function launchBall(
   const players: [Player, Player] = [...state.players];
   players[side] = {
     ...player,
+    stamina: spendStamina(player, { effort: SHOTS[type].effort }),
     reserved: null,
     lastHit: { time, kind },
   };
@@ -337,8 +345,10 @@ function endPoint(state: MatchState, winner: Side, reason: LossReason): MatchSta
   const { score, gameWon } = winPoint(state.score, winner);
   // タイブレークは、最初の1ポイントの後、2ポイントごとに交代
   const serverChanges = score.tiebreak ? !servesFromRight(score) : gameWon;
+  const rest = (player: Player): Player => ({ ...player, stamina: restStamina(player, gameWon) });
   return {
     ...state,
+    players: [rest(state.players[0]), rest(state.players[1])],
     score,
     server: serverChanges ? other(state.server) : state.server,
     secondServe: false,

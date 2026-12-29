@@ -4,8 +4,8 @@ import { MAX_LEVEL, MIN_LEVEL, SHOTS, SHOT_TYPES, type ByStage, type ShotType } 
 export const MAX_STAGE = 5;
 // 1レベル上がるごとにもらえるポイント
 export const POINTS_PER_LEVEL = 2;
-// 足の速さ、ストップ、フォアハンド、バックハンド、球威、安定感
-export const ABILITIES = ['speed', 'stop', 'forehand', 'backhand', 'power', 'control'] as const;
+// 足の速さ、ストップ、体力、フォアハンド、バックハンド、球威、安定感
+export const ABILITIES = ['speed', 'stop', 'stamina', 'forehand', 'backhand', 'power', 'control'] as const;
 export type Ability = (typeof ABILITIES)[number];
 
 // 能力の最大段階。ストップはOFF (0) とON (1) だけ
@@ -24,6 +24,7 @@ export type SkillChoice = Ability | ShotType;
 export const NEW_SKILLS: Skills = {
   speed: 0,
   stop: 0,
+  stamina: 0,
   forehand: 0,
   backhand: 0,
   power: 0,
@@ -131,8 +132,9 @@ function parseShotPoints(value: unknown): ShotPoints {
 
 // 振り分けの検証。壊れているかポイント超過ならnull。球種ごとのポイントは対象外
 function parseSpent(value: unknown, level: number): Skills | null {
-  const { speed, stop, forehand, backhand, power, control, shots } = Object(value) as Record<string, unknown>;
-  const stages = { speed, stop, forehand, backhand, power, control };
+  // 体力がない頃の保存データは0段階
+  const { speed, stop, stamina = 0, forehand, backhand, power, control, shots } = Object(value) as Record<string, unknown>;
+  const stages = { speed, stop, stamina, forehand, backhand, power, control };
   const valid = Object.values(stages).every(
     (stage) => Number.isInteger(stage) && (stage as number) >= 0 && (stage as number) <= MAX_STAGE,
   );

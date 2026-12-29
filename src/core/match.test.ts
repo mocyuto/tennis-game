@@ -242,6 +242,59 @@ describe('スキル', () => {
   });
 });
 
+describe('体力', () => {
+  const RUN: PlayerInput = { ...IDLE, move: { x: 1, z: 0 } };
+  // ラリー中の、奥の選手が1球返した直後の体力
+  const afterHit = (shot: ShotType, stamina = 0) => {
+    const start = createMatch([10, 10], 0, [NEW_SKILLS, { ...NEW_SKILLS, stamina, shots: ['lob', 'drop'] }]);
+    start.players[1].position = { x: -3.3, z: -HALF_LENGTH - 1 };
+    const back = { ...IDLE, shot, aim: { x: 0, z: 8 } };
+    return run(start, () => [SERVE, back], PERFECT, (s) => s.shots === 2).state.players[1].stamina;
+  };
+
+  it('打つと減り、ロブはほかの球種の3割で済む', () => {
+    const cost = 1 - afterHit('topspin');
+    expect(cost).toBeCloseTo(0.045);
+    expect(1 - afterHit('slice')).toBeCloseTo(cost);
+    expect(1 - afterHit('lob')).toBeCloseTo(cost * 0.3);
+  });
+
+  it('スキルを最大にすると、減り方が半分になる', () => {
+    expect(1 - afterHit('topspin', 5)).toBeCloseTo((1 - afterHit('topspin')) / 2);
+  });
+
+  it('ラリー中に走った距離だけ減り、サーブを待つ間は減らない', () => {
+    const start = createMatch([1, 1]);
+    const waiting = run(start, () => [IDLE, RUN], PERFECT, (s) => s.tick === 60).state;
+    expect(waiting.players[1].stamina).toBe(1);
+    const from = run(start, () => [SERVE, IDLE], PERFECT, (s) => s.shots === 1).state;
+    const to = run(from, () => [IDLE, RUN], PERFECT, (s) => s.tick === from.tick + 60).state;
+    const distance = to.players[1].position.x - from.players[1].position.x;
+    expect(distance).toBeGreaterThan(1);
+    expect(1 - to.players[1].stamina).toBeCloseTo(distance * 0.012);
+  });
+
+  it('ポイントが終わると一部、ゲームが終わると全部戻り、フォルトでは戻らない', () => {
+    const tired = (points: [number, number]) => {
+      const start = createMatch([1, 1]);
+      start.score = { ...start.score, points };
+      start.players = [{ ...start.players[0], stamina: 0.2 }, { ...start.players[1], stamina: 0.9 }];
+      return start;
+    };
+    const staminaOf = (state: MatchState) => state.players.map(({ stamina }) => stamina);
+    // サーブで打つ1回分の減り
+    const point = run(tired([0, 0]), () => [SERVE, IDLE], PERFECT, paused).state;
+    expect(staminaOf(point)[0]).toBeCloseTo(0.2 - 0.045 + 0.3);
+    expect(staminaOf(point)[1]).toBe(1);
+    const game = run(tired([3, 0]), () => [SERVE, IDLE], PERFECT, paused).state;
+    expect(game.score.games).toEqual([1, 0]);
+    expect(staminaOf(game)).toEqual([1, 1]);
+    const fault = run(tired([0, 0]), () => [SERVE, IDLE], WILD, paused).state;
+    expect(fault.secondServe).toBe(true);
+    expect(staminaOf(fault)[0]).toBeCloseTo(0.2 - 0.045);
+  });
+});
+
 describe('途中の球', () => {
   // 手前 (0) か奥 (1) の選手が打った直後の状態
   const flying = (hitter: Side, from: Vec3, velocity: Vec3, rival: { x: number; z: number }) => {
@@ -352,6 +405,7 @@ describe('途中の球', () => {
       position: { x: 0, y: 1, z: -HALF_LENGTH },
       aim: { x: 0, z: 9 },
       moving: 0,
+      tired: 0,
       kind: 'stroke',
       shotStage: 0,
       secondServe: false,
@@ -427,6 +481,7 @@ describe('途中の球', () => {
           position: { x: 0, y: 1, z: HALF_LENGTH },
           aim: { x: (i % 5) - 2, z: -depth },
           moving: 0,
+          tired: 0,
           shotStage: 5,
           secondServe: false,
         });
@@ -476,6 +531,7 @@ describe('途中の球', () => {
         position: { x: 0, y: 1.2, z: 2 },
         aim: { x: ((i % 5) - 2) / 2, z: -5 },
         moving: 0,
+        tired: 0,
         kind: 'volley',
         shotStage: 0,
         secondServe: false,
