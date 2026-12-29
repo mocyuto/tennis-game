@@ -45,14 +45,15 @@ const scene = new CourtScene(canvas);
 const controls = new Controls(canvas);
 const sound = new Sound();
 const matchView = new MatchView(scene);
-const hud = new Hud(element('hud'), () => (practice ? showStages() : online ? showLobby() : showMenu()));
+const hud = new Hud(element('hud'), () => page());
 const pad = TOUCH ? new TouchPad(element('pad'), controls, (x, y) => hud.slotAt(x, y)) : null;
 const menu = new Menu(
   element('menu'),
+  showCpu,
   startMatch,
   startPractice,
   showStages,
-  () => show('dressing'),
+  showDressing,
   showMenu,
   (next) => {
     progress = next;
@@ -93,6 +94,17 @@ let practice: Practice | null = null;
 let online: OnlineMatch | null = null;
 let room: Room | null = null;
 let aimX = 0;
+// 画面の深さ。0が最初の画面、1がモードごとの画面とキャラクター、2が対戦待ち、試合、練習、結果
+let depth = 0;
+// 深さ2から戻る先
+let page: () => void = showCpu;
+
+// 画面の深さに合わせた、ブラウザの履歴の増減
+function moveTo(next: number): void {
+  if (next > depth) history.pushState({ depth: next }, '');
+  if (next < depth) history.go(next - depth);
+  depth = next;
+}
 
 function show(next: typeof mode): void {
   const playing = next === 'match' || next === 'practice';
@@ -124,18 +136,36 @@ function openMenu(): void {
 }
 
 function showMenu(): void {
+  moveTo(0);
   openMenu();
-  menu.showStart(progress);
+  menu.showStart();
   hero.show(dressing.look, 'cheer');
 }
 
+function showCpu(): void {
+  moveTo(1);
+  page = showCpu;
+  openMenu();
+  menu.showCpu(progress);
+  hero.show(dressing.look, 'still');
+}
+
 function showStages(): void {
+  moveTo(1);
+  page = showStages;
   openMenu();
   menu.showStages(progress);
   hero.show(dressing.look, 'still');
 }
 
+function showDressing(): void {
+  moveTo(1);
+  show('dressing');
+}
+
 function showLobby(error = '', code = ''): void {
+  moveTo(1);
+  page = showLobby;
   openMenu();
   lobby.showEntry(friendSkills, error, code);
   hero.show(dressing.look, 'cheer');
@@ -147,6 +177,7 @@ function start(
   rules: Pick<Game, 'next' | 'finished'>,
   rival: Look = rivalLook(dressing.look, Math.random),
 ): void {
+  moveTo(2);
   game = { state, previous: state, behind: 0, ...rules };
   matchView.setLooks([dressing.look, rival]);
   show(name);
@@ -202,6 +233,7 @@ function enter(entry: Entry): void {
     (message) => {
       if (room !== entered) return;
       if (message.kind === 'room') {
+        moveTo(2);
         lobby.showWaiting(message.code);
         hero.show(dressing.look, 'swing');
       }
@@ -346,6 +378,19 @@ function updateGame(seconds: number): void {
     hud.render(online ? { ...online.official, players: online.state.players } : game.state);
   }
 }
+
+window.addEventListener('popstate', ({ state }) => {
+  const to: number = state?.depth ?? 0;
+  // 「進む」の取り消し。終わった試合には戻れないため
+  if (to > depth) history.go(depth - to);
+  // 画面内のボタンで戻ったときは、表示済み
+  if (to >= depth) return;
+  depth = to;
+  if (to === 0) showMenu();
+  else page();
+});
+// 再読み込みの前に残った履歴の巻き戻し
+if (history.state?.depth) history.go(-history.state.depth);
 
 document.body.append(createSoundPanel(sound));
 showMenu();

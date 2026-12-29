@@ -75,10 +75,11 @@ const shotGrowth = ({ before, progress }: Result, { points }: Practice): string 
     })
     .join('');
 
-// 開始画面、練習の一覧、結果画面
+// 開始画面、CPU戦の相手選び、練習の一覧、結果画面
 export class Menu {
   constructor(
     private readonly root: HTMLElement,
+    private readonly onCpu: () => void,
     private readonly onStart: (opponentLevel: number) => void,
     private readonly onPractice: (shot: ShotType) => void,
     private readonly onStages: () => void,
@@ -93,19 +94,15 @@ export class Menu {
     this.root.hidden = true;
   }
 
-  showStart(progress: Progress): void {
-    const { level } = progress;
+  showStart(): void {
     this.open(`
       ${titleHtml(TITLE)}
       <div class="panels">
-        <section>
-          ${levelBar(progress)}
-        </section>
-        <section>
-          <h2>CPUと試合（3ゲーム先取）</h2>
-          ${this.opponentButtons(level)}
-        </section>
-        <div class="skill-slot"></div>
+        <div class="modes">
+          <button type="button" class="cpu">CPU戦<small>相手のレベルを選んで試合をする</small></button>
+          ${this.onFriend ? '<button type="button" class="friend">オンライン対戦<small>離れた場所にいる友だちと試合をする</small></button>' : ''}
+          <button type="button" class="stages">練習<small>球種を選んで試し打ちをする</small></button>
+        </div>
         <section>
           <h2>操作</h2>
           <dl>${TOUCH ? TOUCHES : KEYS}</dl>
@@ -114,12 +111,28 @@ export class Menu {
       </div>
       <div class="more">
         <button type="button" class="dress">キャラクター</button>
-        <button type="button" class="stages">練習</button>
-        ${this.onFriend ? '<button type="button" class="friend">友だちと対戦</button>' : ''}
       </div>
-    `, progress);
+    `);
+    this.root.querySelector('.cpu')!.addEventListener('click', this.onCpu);
     this.root.querySelector('.dress')!.addEventListener('click', this.onDress);
     if (this.onFriend) this.root.querySelector('.friend')!.addEventListener('click', this.onFriend);
+  }
+
+  showCpu(progress: Progress): void {
+    this.open(`
+      <h1>CPU戦</h1>
+      <div class="panels">
+        <section>
+          ${levelBar(progress)}
+        </section>
+        <section>
+          <h2>相手を選ぶ（3ゲーム先取）</h2>
+          ${this.opponentButtons(progress.level)}
+        </section>
+        <div class="skill-slot"></div>
+      </div>
+      <div class="more"><button type="button" class="back">最初の画面へ</button></div>
+    `, progress);
   }
 
   showStages(progress: Progress): void {
@@ -141,7 +154,6 @@ export class Menu {
       </div>
       <div class="more"><button type="button" class="back">最初の画面へ</button></div>
     `, progress);
-    this.root.querySelector('.back')!.addEventListener('click', this.onBack);
   }
 
   showPracticeResult(result: Result, practice: Practice, cleared: boolean): void {
@@ -166,7 +178,6 @@ export class Menu {
       </div>
       <div class="more"><button type="button" class="back">最初の画面へ</button></div>
     `, progress);
-    this.root.querySelector('.back')!.addEventListener('click', this.onBack);
   }
 
   showResult(result: Result & { won: boolean; score: Score }): void {
@@ -185,7 +196,6 @@ export class Menu {
       </div>
       <div class="more"><button type="button" class="back">最初の画面へ</button></div>
     `, progress);
-    this.root.querySelector('.back')!.addEventListener('click', this.onBack);
   }
 
   private opponentButtons(level: number): string {
@@ -197,11 +207,13 @@ export class Menu {
     }).join('')}</div>`;
   }
 
-  private open(html: string, progress: Progress): void {
+  private open(html: string, progress?: Progress): void {
     this.root.innerHTML = `<div class="card">${html}</div>`;
-    this.root
-      .querySelector('.skill-slot')
-      ?.replaceWith(createSkillPanel(progress.level, progress.skills, (skills) => this.onSkills({ ...progress, skills })));
+    if (progress) {
+      this.root
+        .querySelector('.skill-slot')
+        ?.replaceWith(createSkillPanel(progress.level, progress.skills, (skills) => this.onSkills({ ...progress, skills })));
+    }
     this.root.hidden = false;
     this.root.scrollTop = 0;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-level]')) {
@@ -211,5 +223,6 @@ export class Menu {
       button.addEventListener('click', () => this.onPractice(button.dataset.shot as ShotType));
     }
     this.root.querySelector('.stages')?.addEventListener('click', this.onStages);
+    this.root.querySelector('.back')?.addEventListener('click', this.onBack);
   }
 }

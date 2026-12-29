@@ -271,7 +271,7 @@ kbd {
 
 #menu .card {
   display: grid;
-  grid-template-columns: 1fr clamp(420px, 42vw, 520px);
+  grid-template-columns: minmax(0, 1fr) clamp(420px, 42vw, 520px);
   gap: 12px 32px;
   width: min(1180px, 100%);
   margin: 0 auto;
@@ -345,6 +345,24 @@ kbd {
   to {
     transform: translateY(-0.4em) rotate(60deg);
   }
+}
+
+/* スタート画面での、CPU戦、オンライン対戦、練習の選択 */
+#menu .modes {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 5px;
+}
+
+#menu .modes button {
+  padding: 16px 22px;
+  border-radius: 18px;
+  font-size: 24px;
+  text-align: left;
+}
+
+#menu .modes small {
+  font-size: 14px;
 }
 
 #menu h2 {
