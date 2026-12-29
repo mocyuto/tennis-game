@@ -612,8 +612,7 @@ kbd {
   color: #4a2300;
 }
 
-#menu .enter input,
-#menu .enter select {
+#menu .enter input {
   flex: 1.4;
   min-width: 0;
   padding: 10px 14px;
@@ -623,9 +622,6 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 20px;
-}
-
-#menu .enter input {
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }

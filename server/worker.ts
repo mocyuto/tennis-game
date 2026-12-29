@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { STEPS_PER_SECOND } from '../src/core/ball';
 import type { MatchState } from '../src/core/match';
 import type { Side } from '../src/core/score';
-import { MAX_LEVEL, MIN_LEVEL } from '../src/core/shots';
+import { NEW_SKILLS, type Skills } from '../src/core/skills';
 import { HostedMatch } from '../src/net/hostedMatch';
 import {
   CLOSE,
@@ -12,6 +12,7 @@ import {
   MAX_MESSAGES,
   WAIT_MS,
   parseClientMessage,
+  parseSentSkills,
   toSnapshot,
   type ServerMessage,
 } from '../src/net/protocol';
@@ -22,7 +23,7 @@ const COUNT_MS = 10_000;
 const ADVANCE_MS = 1000 / 30;
 
 // 接続ごとに、休止しても残す内容
-type Entry = { level: number; look: Look };
+type Entry = { skills: Skills; look: Look };
 
 const newCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => CODE_LETTERS[byte % 32]).join('');
@@ -30,10 +31,7 @@ const newCode = () =>
 // IPv6は、1つの回線に割り当てられる先頭4区切りまで
 const lineOf = (ip: string) => ip.split('::')[0]!.split(':').slice(0, 4).join(':');
 
-function levelOf(params: URLSearchParams): number | null {
-  const level = Number(params.get('level'));
-  return Number.isInteger(level) && level >= MIN_LEVEL && level <= MAX_LEVEL ? level : null;
-}
+const skillsOf = (params: URLSearchParams) => parseSentSkills(params.get('skills'));
 
 const upgrade = (webSocket: WebSocket) => new Response(null, { status: 101, webSocket });
 
@@ -59,11 +57,11 @@ export default {
 
     const [, root, code, ...rest] = pathname.split('/');
     if (root !== 'rooms' || rest.length > 0) return new Response(null, { status: 404 });
+    if (!skillsOf(searchParams)) return refuse(CLOSE.invalid);
     if (code !== undefined) {
       const response = CODE.test(code) ? await enter(code, 1) : null;
       return response?.webSocket ? response : refuse(CLOSE.notFound);
     }
-    if (levelOf(searchParams) === null) return refuse(CLOSE.invalid);
     // 使用中の合言葉なら作り直し
     for (let i = 0; i < 3; i++) {
       const response = await enter(newCode(), 0);
@@ -91,7 +89,7 @@ export class Room extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [side === '0' ? '0' : '1']);
     const look = parseLook(Object.fromEntries(searchParams)) ?? DEFAULT_LOOK;
-    server.serializeAttachment({ level: levelOf(searchParams) ?? MIN_LEVEL, look } satisfies Entry);
+    server.serializeAttachment({ skills: skillsOf(searchParams) ?? NEW_SKILLS, look } satisfies Entry);
     if (host) this.start(host, server);
     else this.send(0, { kind: 'room', code });
     await this.ctx.storage.setAlarm(Date.now() + (host ? MATCH_MS : WAIT_MS));
@@ -131,16 +129,20 @@ export class Room extends DurableObject<Env> {
     return this.leave();
   }
 
-  // 部屋を作った人のレベルに、2人ともそろえた試合
   private start(host: WebSocket, guest: WebSocket): void {
-    const entries = [host, guest].map((socket) => socket.deserializeAttachment() as Entry);
-    const { level } = entries[0]!;
-    const match = new HostedMatch(level, Math.random);
+    const entries: [Entry, Entry] = [host.deserializeAttachment(), guest.deserializeAttachment()];
+    const match = new HostedMatch([entries[0].skills, entries[1].skills], Math.random);
     this.match = match;
     this.startedAt = Date.now();
     this.sendEach((side) => {
       const { state } = match.viewFor(side, match.state);
-      return { kind: 'start', level, look: entries[1 - side]!.look, state: toSnapshot(state) };
+      const [me, rival] = state.players;
+      return {
+        kind: 'start',
+        look: entries[1 - side]!.look,
+        skills: [me.skills, rival.skills],
+        state: toSnapshot(state),
+      };
     });
     this.timer = setInterval(() => this.advance(match), ADVANCE_MS);
   }

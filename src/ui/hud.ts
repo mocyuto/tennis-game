@@ -103,7 +103,8 @@ export class Hud {
     this.root.querySelectorAll('.score tr').forEach((row, i) => {
       const side = i as Side;
       row.querySelector('.server')!.textContent = state.server === side ? '●' : '';
-      row.querySelector('small')!.textContent = `Lv${state.players[side].level}`;
+      // 友だちとの対戦では、レベルなし
+      row.querySelector('small')!.textContent = this.names[1] === 'CPU' ? `Lv${state.players[side].level}` : '';
       row.querySelector('.games')!.textContent = String(state.score.games[side]);
       row.querySelector('.points')!.textContent = pointLabel(state.score, side);
     });

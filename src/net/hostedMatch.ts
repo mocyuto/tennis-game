@@ -3,7 +3,7 @@ import { createMatch, step, type MatchState, type PlayerInput } from '../core/ma
 import { mirror, mirrorInput } from '../core/mirror';
 import type { Rng } from '../core/rng';
 import type { Side } from '../core/score';
-import { evenSkills } from '../core/skills';
+import { FRIEND_LEVEL, type Skills } from '../core/skills';
 import { WAIT_MS } from './protocol';
 
 // tickは、操作を使う時点。atは、送った端末の時計
@@ -19,8 +19,8 @@ const LEAVE_AFTER = 30 * STEPS_PER_SECOND;
 // 合言葉を送るために画面を離れている人を待つ時間
 const ARRIVE_AFTER = (WAIT_MS / 1000) * STEPS_PER_SECOND;
 
-export const createFriendMatch = (level: number): MatchState =>
-  createMatch([level, level], 0, [evenSkills(level), evenSkills(level)]);
+export const createFriendMatch = (skills: [Skills, Skills]): MatchState =>
+  createMatch([FRIEND_LEVEL, FRIEND_LEVEL], 0, skills);
 
 // サーバーで進める試合。nowは、試合開始からの経過をtickで表した時刻
 export class HostedMatch {
@@ -33,10 +33,10 @@ export class HostedMatch {
   private readonly gaps: [number | null, number | null] = [null, null];
 
   constructor(
-    level: number,
+    skills: [Skills, Skills],
     private readonly rng: Rng,
   ) {
-    this.state = createFriendMatch(level);
+    this.state = createFriendMatch(skills);
   }
 
   receive(side: Side, { tick, at, input }: TimedInput, now: number): void {

@@ -1,5 +1,5 @@
 import type { Rng } from './rng';
-import { MIN_LEVEL, SHOTS, SHOT_TYPES, type ByStage, type ShotType } from './shots';
+import { MAX_LEVEL, MIN_LEVEL, SHOTS, SHOT_TYPES, type ByStage, type ShotType } from './shots';
 
 export const MAX_STAGE = 5;
 // 1レベル上がるごとにもらえるポイント
@@ -100,7 +100,10 @@ export function randomSkills(level: number, rng: Rng): Skills {
   return skills;
 }
 
-// 球種を先に覚え、残りを能力へ均等に振り分け。友だちとの対戦で、2人とも同じものを使用
+// 友だちとの対戦で、2人が使えるポイントに相当するレベル
+export const FRIEND_LEVEL = MAX_LEVEL;
+
+// 球種を先に覚え、残りを能力へ均等に振り分け。友だちとの対戦の初期値
 export function evenSkills(level: number): Skills {
   let skills = NEW_SKILLS;
   for (const shot of LEARNABLE_SHOTS) skills = raiseSkill(level, skills, shot);
@@ -119,21 +122,27 @@ function parseShotPoints(value: unknown): ShotPoints {
   );
 }
 
-// 保存データの検証。振り分けが壊れているかポイント超過なら、未振り分け
-export function parseSkills(value: unknown, level: number): Skills {
-  // フォアハンドとバックハンドがない頃の保存データは0段階
-  const saved = { forehand: 0, backhand: 0, ...Object(value) } as Record<string, unknown>;
-  const shotPoints = parseShotPoints(saved.shotPoints);
-  const unspent = { ...NEW_SKILLS, shotPoints };
-  const { speed, stop, forehand, backhand, power, control, shots } = saved;
+// 振り分けの検証。壊れているかポイント超過ならnull。球種ごとのポイントは対象外
+function parseSpent(value: unknown, level: number): Skills | null {
+  const { speed, stop, forehand, backhand, power, control, shots } = Object(value) as Record<string, unknown>;
   const stages = { speed, stop, forehand, backhand, power, control };
   const valid = Object.values(stages).every(
     (stage) => Number.isInteger(stage) && (stage as number) >= 0 && (stage as number) <= MAX_STAGE,
   );
-  if (!valid || !Array.isArray(shots)) return unspent;
+  if (!valid || !Array.isArray(shots)) return null;
   const learned = LEARNABLE_SHOTS.filter((type) => shots.includes(type));
   // 知らない球種や重複の検出
-  if (learned.length !== shots.length) return unspent;
-  const skills = { ...stages, shots: learned, shotPoints } as Skills;
-  return pointsLeft(level, skills) >= 0 ? skills : unspent;
+  if (learned.length !== shots.length) return null;
+  const skills = { ...stages, shots: learned, shotPoints: {} } as Skills;
+  return pointsLeft(level, skills) >= 0 ? skills : null;
 }
+
+// 保存データの検証。振り分けが使えなければ未振り分け
+export function parseSkills(value: unknown, level: number): Skills {
+  // フォアハンドとバックハンドがない頃の保存データは0段階
+  const saved = { forehand: 0, backhand: 0, ...Object(value) } as Record<string, unknown>;
+  return { ...(parseSpent(saved, level) ?? NEW_SKILLS), shotPoints: parseShotPoints(saved.shotPoints) };
+}
+
+// 友だちとの対戦の振り分けの検証。使えなければnull
+export const parseFriendSkills = (value: unknown): Skills | null => parseSpent(value, FRIEND_LEVEL);

@@ -1,3 +1,4 @@
+import type { Skills } from '../core/skills';
 import type { Look } from '../render/look';
 import type { TimedInput } from './hostedMatch';
 import { CLOSE, parseServerMessage, type ClientMessage, type ServerMessage } from './protocol';
@@ -18,19 +19,18 @@ const REASONS: Record<number, string> = {
   [CLOSE.busy]: '混み合っています。1分ほど待ってください。',
 };
 
-// 新しい部屋のレベル、または相手の部屋の合言葉
-export type Entry = { level: number } | { code: string };
 export type Room = { send: (timed: TimedInput) => void; close: () => void };
 
+// codeは相手の部屋の合言葉。新しい部屋を作るときはnull
 export function enterRoom(
-  entry: Entry,
+  code: string | null,
   look: Look,
+  skills: Skills,
   onMessage: (message: ServerMessage) => void,
   onEnd: (reason: string) => void,
 ): Room {
-  const params = new URLSearchParams(look);
-  if ('level' in entry) params.set('level', String(entry.level));
-  const path = 'code' in entry ? `/rooms/${encodeURIComponent(entry.code)}` : '/rooms';
+  const params = new URLSearchParams({ ...look, skills: JSON.stringify(skills) });
+  const path = code === null ? '/rooms' : `/rooms/${encodeURIComponent(code)}`;
   const socket = new WebSocket(`${SERVER_URL}${path}?${params}`);
   let opened = false;
   const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT);

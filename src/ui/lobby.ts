@@ -1,18 +1,21 @@
 import type { Score } from '../core/score';
-import { MAX_LEVEL, MIN_LEVEL } from '../core/shots';
+import { FRIEND_LEVEL, NEW_SKILLS, pointsLeft, type Skills } from '../core/skills';
 import { WAIT_MS } from '../net/protocol';
 import { titleHtml } from './menu';
+import { createSkillPanel } from './skillPanel';
 
 type Handlers = {
-  onCreate: (level: number) => void;
+  onCreate: () => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
   onAgain: () => void;
   onBack: () => void;
+  // 保存の成否を返す
+  onSkills: (skills: Skills) => boolean;
 };
 
 const BACK = '<div class="more"><button type="button" class="back">最初の画面へ</button></div>';
-const LEVELS = Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i) => MIN_LEVEL + i);
+const POINTS = pointsLeft(FRIEND_LEVEL, NEW_SKILLS);
 
 const minutes = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -26,18 +29,15 @@ export class Lobby {
   ) {}
 
   // codeは、打ち間違えたときに直せるように残す合言葉
-  showEntry(level: number, error: string, code: string): void {
+  showEntry(skills: Skills, error: string, code: string): void {
     this.open('', `
       ${titleHtml('友だちと対戦')}
       <div class="panels">
         <section class="notice" ${error ? '' : 'hidden'}><p class="error" role="alert"></p></section>
         <section>
           <h2>部屋を作る</h2>
-          <p>6文字の合言葉が出ます。相手に伝えて、参加を待ちます。レベルとスキルは、2人とも同じになります。</p>
+          <p>6文字の合言葉が出ます。相手に伝えて、参加を待ちます。スキルは、2人とも${POINTS}ポイントを自由に振れます。</p>
           <form class="enter create">
-            <select aria-label="2人のレベル">${LEVELS.map(
-              (value) => `<option value="${value}" ${value === level ? 'selected' : ''}>Lv${value}</option>`,
-            ).join('')}</select>
             <button>部屋を作る</button>
           </form>
         </section>
@@ -48,8 +48,10 @@ export class Lobby {
             <button>参加する</button>
           </form>
         </section>
+        <div class="skill-slot"></div>
       </div>
       ${BACK}`);
+    this.find('.skill-slot').replaceWith(createSkillPanel(FRIEND_LEVEL, skills, this.handlers.onSkills));
     this.find('.error').textContent = error;
     this.find('.back').onclick = this.handlers.onBack;
     const input = this.find<HTMLInputElement>('input');
@@ -57,7 +59,7 @@ export class Lobby {
     this.find('.create').onsubmit = (event) => {
       event.preventDefault();
       this.lock('.create button');
-      this.handlers.onCreate(Number(this.find<HTMLSelectElement>('select').value));
+      this.handlers.onCreate();
     };
     this.find('.join').onsubmit = (event) => {
       event.preventDefault();
@@ -137,9 +139,10 @@ export class Lobby {
     return this.root.querySelector<T>(selector)!;
   }
 
-  // 接続中の二重送信の防止
+  // 接続中の二重送信と、送った後の振り直しの防止
   private lock(pressed: string): void {
-    for (const button of this.root.querySelectorAll<HTMLButtonElement>('.enter button')) button.disabled = true;
+    const buttons = this.root.querySelectorAll<HTMLButtonElement>('.enter button, .skills button');
+    for (const button of buttons) button.disabled = true;
     this.find(pressed).textContent = '接続しています';
     this.find('.notice').hidden = true;
   }
