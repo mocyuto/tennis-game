@@ -4,7 +4,7 @@ import { mirror, mirrorInput } from '../core/mirror';
 import type { Rng } from '../core/rng';
 import type { Score, Side } from '../core/score';
 import { FRIEND_LEVEL, type Skills } from '../core/skills';
-import { SILENCE_MS, WAIT_MS } from './protocol';
+import { SILENCE_MS } from './protocol';
 
 // tickは、操作を使う時点。atは、送った端末の時計
 export type TimedInput = { tick: number; at: number; input: PlayerInput };
@@ -16,8 +16,6 @@ const MAX_LEAD = STEPS_PER_SECOND;
 // 操作が届かない選手を止めるまでと、切れたとみなすまで
 const STOP_AFTER = STEPS_PER_SECOND;
 const SILENT_AFTER = (SILENCE_MS / 1000) * STEPS_PER_SECOND;
-// 合言葉を送るために画面を離れている人を待つ時間
-const ARRIVE_AFTER = (WAIT_MS / 1000) * STEPS_PER_SECOND;
 // 再開してから、サーブを打てるようになるまで
 const RESTART_AFTER = 2 * STEPS_PER_SECOND;
 
@@ -48,8 +46,8 @@ export class HostedMatch {
   private readonly waiting: [TimedInput[], TimedInput[]] = [[], []];
   private readonly current: [PlayerInput, PlayerInput] = [IDLE, mirrorInput(IDLE)];
   // 最後に操作が届いた時刻
-  private readonly heardAt: [number | null, number | null];
-  // 端末の時計とのずれ。通信の遅れを含む
+  private readonly heardAt: [number, number] = [0, 0];
+  // 端末の時計とのずれ。通信の遅れを含む。操作が届くまではnull
   private readonly gaps: [number | null, number | null] = [null, null];
 
   constructor(
@@ -59,7 +57,11 @@ export class HostedMatch {
     checkpoint?: Checkpoint,
   ) {
     this.state = checkpoint ? resumeFriendMatch(skills, checkpoint) : createFriendMatch(skills, tiebreak);
-    this.heardAt = checkpoint ? [0, 0] : [null, null];
+  }
+
+  // 2人とも画面にいて、操作が届き始めたか
+  get ready(): boolean {
+    return !this.gaps.includes(null);
   }
 
   receive(side: Side, { tick, at, input }: TimedInput, now: number): void {
@@ -90,10 +92,7 @@ export class HostedMatch {
 
   // 操作が届かなくなった選手
   silentSides(now: number): Side[] {
-    return ([0, 1] as const).filter((side) => {
-      const at = this.heardAt[side];
-      return at === null ? now > ARRIVE_AFTER : now - at > SILENT_AFTER;
-    });
+    return ([0, 1] as const).filter((side) => now - this.heardAt[side] > SILENT_AFTER);
   }
 
   private take(side: Side): PlayerInput {
@@ -106,7 +105,8 @@ export class HostedMatch {
       this.current[side] = input;
     }
     const { move, aim } = this.current[side];
-    const stopped = tick - (this.heardAt[side] ?? tick) > STOP_AFTER;
-    return { move: stopped ? IDLE.move : move, aim, shot };
+    const stopped = tick - this.heardAt[side] > STOP_AFTER;
+    // 相手が画面に戻る前のサーブは無効
+    return { move: stopped ? IDLE.move : move, aim, shot: this.ready ? shot : null };
   }
 }

@@ -235,21 +235,30 @@ function enter(entry: Entry): void {
     friendSkills,
     (message) => {
       if (room !== entered) return;
-      if (message.kind === 'room') {
-        moveTo(2);
-        lobby.showWaiting(message.code);
-        hero.show(dressing.look, 'swing');
-      }
+      if (message.kind === 'room') showWaiting('相手を待っています', undefined, message.code);
       if (message.kind === 'start') startOnline(message, entered);
       if (message.kind === 'state') receive(message);
-      if (message.kind === 'wait') suspend('相手の再接続を待っています（最長1分）');
+      if (message.kind === 'wait') {
+        if (online) suspend(`相手の再接続を待っています（最長${Math.ceil(message.left / 60)}分）`);
+        else showWaiting('相手が戻るのを待っています', message.left);
+      }
     },
-    () => suspend('再接続しています'),
+    () => (online ? suspend('再接続しています') : showWaiting('再接続しています')),
     (reason) => {
       if (room === entered) showLobby(reason, 'code' in entry && !online ? entry.code : '');
     },
   );
   room = entered;
+}
+
+// 試合が始まるまでの画面。つなぎ直している間も表示したまま
+function showWaiting(status: string, left?: number, code: string | null = null): void {
+  if (depth < 2) {
+    moveTo(2);
+    lobby.showWaiting(code);
+    hero.show(dressing.look, 'swing');
+  }
+  lobby.setStatus(status, left);
 }
 
 // ページを閉じたことを、相手にすぐ伝えるための切断

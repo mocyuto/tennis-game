@@ -22,6 +22,8 @@ const minutes = (seconds: number) => `${Math.floor(seconds / 60)}:${String(secon
 // 友だちとの対戦の、部屋の入口、待ち合わせ、結果の画面
 export class Lobby {
   private timer = 0;
+  // 待ち時間が終わる時刻
+  private until = 0;
 
   constructor(
     private readonly root: HTMLElement,
@@ -73,12 +75,13 @@ export class Lobby {
     };
   }
 
-  showWaiting(code: string): void {
-    const letters = [...code];
+  // codeは、部屋を作った人が相手に伝える合言葉。参加した人はnull
+  showWaiting(code: string | null): void {
+    const letters = [...(code ?? '')];
     this.open('waiting', `
       ${titleHtml('対戦待ち')}
       <div class="panels">
-        <section>
+        <section ${code ? '' : 'hidden'}>
           <h2>合言葉</h2>
           <div class="code" role="img" aria-label="${letters.join(' ')}">${letters
             .map((letter, i) => `<span style="--i: ${i}">${letter}</span>`)
@@ -89,7 +92,7 @@ export class Lobby {
           </div>
         </section>
         <section>
-          <h2 class="level">相手を待っています<span class="left"></span></h2>
+          <h2 class="level"><span class="status"></span><span class="left"></span></h2>
           <div class="rally" aria-hidden="true">
             <i class="net"></i>
             <i class="lane"><i class="ball"></i></i>
@@ -99,15 +102,16 @@ export class Lobby {
       </div>
       <div class="more"><button type="button" class="leave">やめる</button></div>`);
     this.find('.leave').onclick = this.handlers.onLeave;
-    this.find('.copy').onclick = () => void this.copy(code);
+    this.find('.copy').onclick = () => void this.copy(letters.join(''));
+    this.until = Date.now() + WAIT_MS;
+    this.timer = window.setInterval(() => this.showLeft(), 1000);
+  }
 
-    const until = Date.now() + WAIT_MS;
-    const tick = () => {
-      const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-      this.find('.left').textContent = `あと ${minutes(seconds)}`;
-    };
-    tick();
-    this.timer = window.setInterval(tick, 1000);
+  // leftは残りの秒数。なければ、そのまま数え続ける
+  setStatus(status: string, left?: number): void {
+    if (left !== undefined) this.until = Date.now() + left * 1000;
+    this.find('.status').textContent = status;
+    this.showLeft();
   }
 
   showResult(won: boolean, { tiebreak, points, games }: Score): void {
@@ -128,6 +132,11 @@ export class Lobby {
 
   hide(): void {
     clearInterval(this.timer);
+  }
+
+  private showLeft(): void {
+    const seconds = Math.max(0, Math.ceil((this.until - Date.now()) / 1000));
+    this.find('.left').textContent = `あと ${minutes(seconds)}`;
   }
 
   private async copy(code: string): Promise<void> {
