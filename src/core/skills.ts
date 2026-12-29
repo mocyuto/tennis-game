@@ -8,10 +8,13 @@ export const POINTS_PER_LEVEL = 2;
 export const ABILITIES = ['speed', 'stop', 'forehand', 'backhand', 'power', 'control'] as const;
 export type Ability = (typeof ABILITIES)[number];
 
+// 能力の最大段階。ストップはOFF (0) とON (1) だけ
+export const maxStage = (ability: Ability): number => (ability === 'stop' ? 1 : MAX_STAGE);
+
 // 練習でためた、球種ごとのポイント
 export type ShotPoints = Readonly<Partial<Record<ShotType, number>>>;
 
-// 各能力の段階 (0〜5)、スキルポイントで覚えた球種、球種ごとのポイント
+// 各能力の段階、スキルポイントで覚えた球種、球種ごとのポイント
 export type Skills = Record<Ability, number> & {
   shots: readonly ShotType[];
   shotPoints: ShotPoints;
@@ -73,7 +76,7 @@ export const pointsLeft = (level: number, skills: Skills): number =>
   (level - MIN_LEVEL) * POINTS_PER_LEVEL - spentPoints(skills);
 
 const canRaise = (skills: Skills, choice: SkillChoice): boolean =>
-  isAbility(choice) ? skills[choice] < MAX_STAGE : !isUnlocked(choice, skills);
+  isAbility(choice) ? skills[choice] < maxStage(choice) : !isUnlocked(choice, skills);
 
 // 1ポイントの振り分け。振れないときはそのまま
 export function raiseSkill(level: number, skills: Skills, choice: SkillChoice): Skills {
@@ -82,6 +85,10 @@ export function raiseSkill(level: number, skills: Skills, choice: SkillChoice): 
     ? { ...skills, [choice]: skills[choice] + 1 }
     : { ...skills, shots: [...skills.shots, choice] };
 }
+
+// ストップのONとOFFの切り替え。OFFにすると1ポイント返却
+export const toggleStop = (level: number, skills: Skills): Skills =>
+  skills.stop > 0 ? { ...skills, stop: 0 } : raiseSkill(level, skills, 'stop');
 
 // 振り分けの取り消し。練習でためたポイントはそのまま
 export const resetSkills = ({ shotPoints }: Skills): Skills => ({ ...NEW_SKILLS, shotPoints });
@@ -134,6 +141,8 @@ function parseSpent(value: unknown, level: number): Skills | null {
   // 知らない球種や重複の検出
   if (learned.length !== shots.length) return null;
   const skills = { ...stages, shots: learned, shotPoints: {} } as Skills;
+  // 5段階だった頃のストップは、1段階以上ならON
+  skills.stop = Math.min(skills.stop, maxStage('stop'));
   return pointsLeft(level, skills) >= 0 ? skills : null;
 }
 
