@@ -101,7 +101,7 @@ function findIntercept(
       const cost = height + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
       if (!best || cost < best.cost) {
         const flat = !beforeBounce && at.y >= FLAT_HEIGHT;
-        const kind = smash ? 'smash' : beforeBounce ? 'volley' : 'stroke';
+        const kind = at.y >= SMASH_HEIGHT ? 'smash' : beforeBounce ? 'volley' : 'stroke';
         const { control } = hitSkills(player.skills, kind, isForehand(stand, at, side));
         best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0, flat, smash, control } };
       }

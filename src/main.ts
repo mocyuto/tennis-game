@@ -369,13 +369,14 @@ function updateGame(seconds: number): void {
     matchCues(previous, state).forEach((cue) => sound.play(cue));
     if (game.finished(state)) return;
   }
-  matchView.render(game.previous, game.state, game.behind, seconds);
+  const shown = online ? { ...game.state, players: online.players } : game.state;
+  matchView.render(game.previous, shown, game.behind, seconds);
   if (practice) {
     hud.renderPractice(practice);
     scene.setTarget(practice.target, SHOT_COLORS[practice.stage.shot]);
   } else {
     // 得点は、決まるまで先に見せない
-    hud.render(online ? { ...online.official, players: online.state.players } : game.state);
+    hud.render(online ? { ...online.official, players: shown.players } : shown);
   }
 }
 

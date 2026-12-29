@@ -55,6 +55,17 @@ export class OnlineMatch {
     this.state = this.previous = this.official = first;
   }
 
+  // 画面に出す2人。ポイントの後の体力の回復は、サーバーで決まるまで先に見せない
+  get players(): [Player, Player] {
+    const { players, phase } = this.state;
+    if (this.official.phase.name !== 'rally' || phase.name === 'rally') return players;
+    const [me, rival] = this.official.players;
+    return [
+      { ...players[0], stamina: me.stamina },
+      { ...players[1], stamina: rival.stamina },
+    ];
+  }
+
   // 1ステップの先読み。eventsは、結果を待たずに見せてよいものだけ
   next(input: PlayerInput, now: number): MatchState {
     this.shot = input.shot ?? this.shot;
