@@ -74,6 +74,12 @@ describe('サーバーから届くデータ', () => {
     expect([...kinds].sort()).toEqual(['bounce', 'fault', 'hit', 'over', 'pause', 'point', 'rally', 'serve']);
   });
 
+  it('試合の形式を受け取る', () => {
+    const state = toSnapshot(createFriendMatch(SKILLS, true));
+    const start = parseServerMessage(JSON.stringify({ kind: 'start', look: DEFAULT_LOOK, skills: SKILLS, state }));
+    expect(start).toMatchObject({ state: { score: { tiebreak: true } } });
+  });
+
   it('相手の見た目は選べるものだけを、振り分けは2人分を受け取る', () => {
     const state = toSnapshot(new HostedMatch(SKILLS, seededRng(1)).state);
     const look = { ...DEFAULT_LOOK, wear: 'red', hairColor: '<b>' };

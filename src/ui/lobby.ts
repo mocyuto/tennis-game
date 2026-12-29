@@ -1,11 +1,11 @@
-import type { Score } from '../core/score';
+import { GAMES_TO_WIN, TIEBREAK_POINTS, type Score } from '../core/score';
 import { FRIEND_LEVEL, NEW_SKILLS, pointsLeft, type Skills } from '../core/skills';
 import { WAIT_MS } from '../net/protocol';
 import { titleHtml } from './menu';
 import { createSkillPanel } from './skillPanel';
 
 type Handlers = {
-  onCreate: () => void;
+  onCreate: (tiebreak: boolean) => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
   onAgain: () => void;
@@ -36,8 +36,12 @@ export class Lobby {
         <section class="notice" ${error ? '' : 'hidden'}><p class="error" role="alert"></p></section>
         <section>
           <h2>部屋を作る</h2>
-          <p>6文字の合言葉が出ます。相手に伝えて、参加を待ちます。スキルは、2人とも${POINTS}ポイントを自由に振れます。</p>
+          <p>6文字の合言葉が出ます。相手に伝えて、参加を待ちます。スキルは、2人とも${POINTS}ポイントを自由に振れます。タイブレークは、${TIEBREAK_POINTS}ポイント先取の短い試合です。</p>
           <form class="enter create">
+            <select aria-label="試合の形式">
+              <option value="games">${GAMES_TO_WIN}ゲーム先取</option>
+              <option value="tiebreak">タイブレーク</option>
+            </select>
             <button>部屋を作る</button>
           </form>
         </section>
@@ -59,7 +63,7 @@ export class Lobby {
     this.find('.create').onsubmit = (event) => {
       event.preventDefault();
       this.lock('.create button');
-      this.handlers.onCreate();
+      this.handlers.onCreate(this.find<HTMLSelectElement>('select').value === 'tiebreak');
     };
     this.find('.join').onsubmit = (event) => {
       event.preventDefault();
@@ -106,13 +110,14 @@ export class Lobby {
     this.timer = window.setInterval(tick, 1000);
   }
 
-  showResult(won: boolean, { games }: Score): void {
+  showResult(won: boolean, { tiebreak, points, games }: Score): void {
+    const [own, rival] = tiebreak ? points : games;
     this.open('', `
       ${titleHtml(won ? '勝ち！' : '負け…')}
       <div class="panels">
         <section>
           <h2>友だちとの対戦</h2>
-          <p class="games">${games[0]} - ${games[1]}</p>
+          <p class="games">${own} - ${rival}</p>
           <div class="enter"><button type="button" class="rematch">もう一度対戦する</button></div>
         </section>
       </div>

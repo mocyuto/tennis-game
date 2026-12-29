@@ -23,7 +23,7 @@ import { TouchPad } from './input/touchPad';
 import { MenuHero } from './menuHero';
 import { OnlineMatch } from './net/onlineMatch';
 import { fromSnapshot, type ServerMessage } from './net/protocol';
-import { ONLINE, enterRoom, type Room } from './net/room';
+import { ONLINE, enterRoom, type Entry, type Room } from './net/room';
 import { rivalLook, type Look } from './render/look';
 import { MatchView } from './render/matchView';
 import { prefetchModels } from './render/model';
@@ -61,8 +61,8 @@ const menu = new Menu(
   ONLINE ? () => showLobby() : null,
 );
 const lobby = new Lobby(element('menu'), {
-  onCreate: () => enter(null),
-  onJoin: enter,
+  onCreate: (tiebreak) => enter({ tiebreak }),
+  onJoin: (code) => enter({ code }),
   onLeave: () => showLobby(),
   onAgain: () => showLobby(),
   onBack: showMenu,
@@ -194,10 +194,9 @@ function startPractice(shot: ShotType): void {
   });
 }
 
-// codeは相手の部屋の合言葉。新しい部屋を作るときはnull
-function enter(code: string | null): void {
+function enter(entry: Entry): void {
   const entered = enterRoom(
-    code,
+    entry,
     dressing.look,
     friendSkills,
     (message) => {
@@ -210,7 +209,7 @@ function enter(code: string | null): void {
       if (message.kind === 'state') receive(message);
     },
     (reason) => {
-      if (room === entered) showLobby(reason, online ? '' : (code ?? ''));
+      if (room === entered) showLobby(reason, 'code' in entry && !online ? entry.code : '');
     },
   );
   room = entered;

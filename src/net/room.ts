@@ -19,18 +19,20 @@ const REASONS: Record<number, string> = {
   [CLOSE.busy]: '混み合っています。1分ほど待ってください。',
 };
 
+// 新しい部屋の形式、または相手の部屋の合言葉
+export type Entry = { tiebreak: boolean } | { code: string };
 export type Room = { send: (timed: TimedInput) => void; close: () => void };
 
-// codeは相手の部屋の合言葉。新しい部屋を作るときはnull
 export function enterRoom(
-  code: string | null,
+  entry: Entry,
   look: Look,
   skills: Skills,
   onMessage: (message: ServerMessage) => void,
   onEnd: (reason: string) => void,
 ): Room {
   const params = new URLSearchParams({ ...look, skills: JSON.stringify(skills) });
-  const path = code === null ? '/rooms' : `/rooms/${encodeURIComponent(code)}`;
+  if ('tiebreak' in entry && entry.tiebreak) params.set('tiebreak', '1');
+  const path = 'code' in entry ? `/rooms/${encodeURIComponent(entry.code)}` : '/rooms';
   const socket = new WebSocket(`${SERVER_URL}${path}?${params}`);
   let opened = false;
   const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT);

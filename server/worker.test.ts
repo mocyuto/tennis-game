@@ -51,14 +51,14 @@ async function connect(path: string, headers?: Record<string, string>) {
   return { socket, received, closed, next, seen };
 }
 
-async function createRoom() {
-  const host = await connect(`/rooms?${query(HOST)}&model=girl&wear=red`);
+async function createRoom(format = '') {
+  const host = await connect(`/rooms?${query(HOST)}&model=girl&wear=red${format}`);
   const { code } = (await host.next()) as { code: string };
   return { host, code };
 }
 
-async function startRoom() {
-  const { host, code } = await createRoom();
+async function startRoom(format = '') {
+  const { host, code } = await createRoom(format);
   const guest = await connect(`/rooms/${code}?${query(GUEST)}&wear=blue&hairColor=<b>`);
   const starts = [await host.next(), await guest.next()] as Extract<ServerMessage, { kind: 'start' }>[];
   return { host, guest, code, starts };
@@ -76,6 +76,15 @@ describe('部屋', () => {
     // 相手の見た目。選べない値は初期値
     expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, wear: 'blue' });
     expect(starts[1]!.look).toEqual({ ...DEFAULT_LOOK, model: 'girl', wear: 'red' });
+  });
+
+  it.each([
+    ['', false],
+    ['&tiebreak=1', true],
+    ['&tiebreak=x', false],
+  ])('部屋を作った人の指定 %s で、2人の試合の形式が決まる', async (format, tiebreak) => {
+    const { starts } = await startRoom(format);
+    expect(starts.map(({ state }) => state.score.tiebreak)).toEqual([tiebreak, tiebreak]);
   });
 
   it('2人の操作を1つの試合に反映し、それぞれから見た状態を送る', async () => {

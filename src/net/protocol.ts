@@ -93,7 +93,7 @@ const snapshot = object<Snapshot>({
     pause: object({ until: number }),
     over: object({ winner: side }),
   }),
-  score: object<Score>({ points: pair(integer), games: pair(integer) }),
+  score: object<Score>({ tiebreak: boolean, points: pair(integer), games: pair(integer) }),
   server: side,
   secondServe: boolean,
   shots: integer,

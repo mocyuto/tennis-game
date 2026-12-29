@@ -9,8 +9,8 @@ import { randomSkills } from './skills';
 const rounded = (state: MatchState) =>
   JSON.parse(JSON.stringify(state, (_, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : v)));
 
-it('どちらから見ても、試合の進み方が同じ', () => {
-  let state = createMatch([6, 6], 0, [randomSkills(6, seededRng(3)), randomSkills(6, seededRng(4))]);
+it.each([false, true])('どちらから見ても、試合の進み方が同じ（タイブレークだけ: %s）', (tiebreak) => {
+  let state = createMatch([6, 6], 0, [randomSkills(6, seededRng(3)), randomSkills(6, seededRng(4))], tiebreak);
   expect(mirror(mirror(state))).toEqual(state);
   const cpus = [createCpu(0, 6, seededRng(1)), createCpu(1, 6, seededRng(2))] as const;
   const kinds = new Set<string>();

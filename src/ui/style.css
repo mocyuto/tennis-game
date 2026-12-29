@@ -91,6 +91,14 @@ kbd {
   font-size: 16px;
 }
 
+#hud .score caption {
+  padding: 4px 12px;
+  border-radius: 6px 6px 0 0;
+  background: #2a4563;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 #hud .score td,
 #hud .score th {
   padding: 6px 12px;
@@ -612,7 +620,8 @@ kbd {
   color: #4a2300;
 }
 
-#menu .enter input {
+#menu .enter input,
+#menu .enter select {
   flex: 1.4;
   min-width: 0;
   padding: 10px 14px;
@@ -622,6 +631,9 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 20px;
+}
+
+#menu .enter input {
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -1044,6 +1056,11 @@ kbd {
 .touch #hud .message {
   top: max(16%, calc(var(--top) + 60px));
   font-size: 22px;
+}
+
+/* タイブレークの見出しで高くなった得点表の下 */
+.touch #hud .score:has(caption:not([hidden])) ~ .message {
+  top: max(16%, calc(var(--top) + 88px));
 }
 
 .touch #hud .practice {
