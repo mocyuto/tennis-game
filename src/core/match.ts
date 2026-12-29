@@ -14,7 +14,7 @@ import {
 } from './score';
 import { SHOTS, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage, type Skills } from './skills';
-import { hitBall, type Swing } from './swing';
+import { hitBall, type HitKind, type Swing } from './swing';
 import type { Vec3 } from './vec';
 
 export const REACH = 1.3;
@@ -22,6 +22,8 @@ export const MAX_CONTACT_HEIGHT = 2.7;
 const LOW_BALL = 0.3;
 // フラットで打てる打点の高さの下限
 export const FLAT_HEIGHT = 1.3;
+// トップスピンとフラットがスマッシュになる打点の高さの下限
+export const SMASH_HEIGHT = 1.95;
 // ネットを越えて打つのを防ぐ、打点とネットの最小距離
 const MIN_CONTACT_DEPTH = 0.2;
 export const SERVE_HEIGHT = 2.7;
@@ -35,8 +37,6 @@ const LONGEST_PREDICTION = 3;
 const RUN_ON = 0.2;
 
 export type PlayerInput = { move: Point; aim: AimPoint; shot: ShotType | null };
-
-export type HitKind = 'stroke' | 'volley' | 'serve';
 
 export type Player = Body & {
   level: number;
@@ -174,15 +174,23 @@ function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType
   return players[side].reserved;
 }
 
-// 実際に打つ球種。フラットは、打点が低いかボレーならトップスピン
-const shotAt = (type: ShotType, kind: HitKind, height: number): ShotType =>
-  type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
+// 球種と打点に応じた打ち方
+function kindOf(type: ShotType, { bounces, position }: MatchBall): HitKind {
+  if (position.y >= SMASH_HEIGHT && (type === 'topspin' || type === 'flat')) return 'smash';
+  return bounces === 0 ? 'volley' : 'stroke';
+}
+
+// 実際に打つ球種。スマッシュはフラット。フラットは、打点が低いかボレーならトップスピン
+function shotAt(type: ShotType, kind: HitKind, height: number): ShotType {
+  if (kind === 'smash') return 'flat';
+  return type === 'flat' && (kind !== 'stroke' || height < FLAT_HEIGHT) ? 'topspin' : type;
+}
 
 // 体の右側の球ならフォアハンド、左側ならバックハンド
 export const isForehand = (player: Point, ball: Point, side: Side): boolean =>
   (ball.x - player.x) * endOf(side) >= 0;
 
-// 打球に使う段階。ストロークはフォアハンドかバックハンド、サーブとボレーは球威と安定感
+// 打球に使う段階。ストロークはフォアハンドかバックハンド、ほかは球威と安定感
 export function hitSkills(skills: Skills, kind: HitKind, forehand: boolean): Swing['skills'] {
   if (kind !== 'stroke') return skills;
   const stage = forehand ? skills.forehand : skills.backhand;
@@ -202,12 +210,12 @@ function launchBall(
   const launch = hitBall(
     {
       type,
+      kind,
       skills: hitSkills(player.skills, kind, isForehand(player.position, position, side)),
       shotStage: shotStage(type, player.skills),
       position,
       aim,
       moving: kind === 'serve' ? 0 : runRatio(player),
-      volley: kind === 'volley',
       secondServe: kind === 'serve' && state.secondServe,
     },
     rng,
@@ -291,7 +299,7 @@ export type Prediction = {
 // 今の動きのまま進んだときに、sideの選手へ来る球の打点。来なければnull
 export function predictHit(state: MatchState, side: Side): Prediction | null {
   if (state.phase.name !== 'rally' || !state.ball || state.ball.hitter === side) return null;
-  const { position, velocity } = state.players[side];
+  const { position, velocity, reserved } = state.players[side];
   let { ball } = state;
   for (let i = 0; i < LONGEST_PREDICTION * STEPS_PER_SECOND; i++) {
     const next = moveBall(ball);
@@ -303,7 +311,7 @@ export function predictHit(state: MatchState, side: Side): Prediction | null {
       const reachable = distanceTo(ball, player) <= REACH;
       // 通り過ぎた球
       if (i === 0 && !reachable) return null;
-      const kind = ball.bounces === 0 ? 'volley' : 'stroke';
+      const kind = kindOf(reserved ?? 'topspin', ball);
       return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, reachable };
     }
     ball = next;
@@ -378,7 +386,7 @@ function stepRally(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
   const receiver = other(ball.hitter);
   const { reserved } = state.players[receiver];
   if (reserved && canHit(ball, next, state.players[receiver], endOf(receiver))) {
-    const kind = ball.bounces === 0 ? 'volley' : 'stroke';
+    const kind = kindOf(reserved, ball);
     const type = shotAt(reserved, kind, ball.position.y);
     return launchBall(state, receiver, type, kind, ball.position, inputs[receiver].aim, rng);
   }

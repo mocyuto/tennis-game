@@ -74,7 +74,7 @@ const snapshot = object<Snapshot>({
       position: point,
       velocity: point,
       reserved: nullable(shot),
-      lastHit: nullable(object({ time: number, kind: oneOf('stroke', 'volley', 'serve') })),
+      lastHit: nullable(object({ time: number, kind: oneOf('stroke', 'volley', 'smash', 'serve') })),
     }),
   ),
   ball: nullable(

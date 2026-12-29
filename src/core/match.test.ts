@@ -5,6 +5,7 @@ import { HALF_LENGTH } from './court';
 import {
   FLAT_HEIGHT,
   MAX_CONTACT_HEIGHT,
+  SMASH_HEIGHT,
   accepts,
   createMatch,
   hitSkills,
@@ -18,6 +19,7 @@ import {
 } from './match';
 import { addResult, xpToNext } from './progress';
 import { seededRng, type Rng } from './rng';
+import type { ShotType } from './shots';
 import { NEW_SKILLS, type Skills } from './skills';
 import { plan } from './swing';
 import { length, type Vec3 } from './vec';
@@ -26,6 +28,8 @@ import { NEW_SCORE, isMatchWon, pointLabel, winPoint, type Score, type Side } fr
 // ばらつきなし / 上振れで必ずアウト
 const PERFECT: Rng = () => 0;
 const WILD: Rng = () => 0.99999;
+// CPUが判断を誤らない値
+const WISE: Rng = () => 0.9;
 const IDLE: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: -2, z: -5 }, shot: null };
 const FLAT: Skills = { ...NEW_SKILLS, shots: ['flat'] };
 const SERVE: PlayerInput = { ...IDLE, shot: 'flatServe' };
@@ -234,7 +238,7 @@ describe('スキル', () => {
       for (let i = 0; i < 120; i++) state = step(state, [IDLE, { ...IDLE, move: { x: 1, z: 0 } }], PERFECT);
       return state.players[1].position.x - from;
     };
-    expect(moved(start)).toBeGreaterThan(moved(slow) * 1.25);
+    expect(moved(start)).toBeGreaterThan(moved(slow) * 1.15);
   });
 });
 
@@ -267,13 +271,13 @@ describe('途中の球', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'point', winner: 0, reason: 'net' });
   });
 
-  it.each([[0, 1.8], [5, 2.4]])('CPUが左右に振る幅は、レベルでなくストロークの段階で決まる: %i段階', (stage, width) => {
+  it.each([[0, 2.2], [5, 2.9]])('CPUが左右に振る幅は、レベルでなくストロークの段階で決まる: %i段階', (stage, width) => {
     for (const level of [1, 10]) {
       // 相手はベースライン付近
       let state = flying(0, { x: 0, y: 1, z: 11 }, { x: 0, y: 6, z: -17 }, { x: 0, z: -12.7 });
       state.players[0].position = { x: 2, z: 12 };
       state.players[1].skills = { ...NEW_SKILLS, forehand: stage, backhand: stage };
-      const cpu = createCpu(1, level, PERFECT);
+      const cpu = createCpu(1, level, WISE);
       let input = cpu(state);
       for (let i = 0; i < 400 && !input.shot; i++) {
         state = step(state, [IDLE, input], PERFECT);
@@ -295,7 +299,7 @@ describe('途中の球', () => {
     const start = flying(0, { x: 0, y: 1, z: 11 }, velocity, { x: 0, z });
     start.players[0].position = { x: 2, z: 12 };
     start.players[1].skills = skills;
-    const cpu = createCpu(1, 10, PERFECT);
+    const cpu = createCpu(1, 10, WISE);
     let aimX = 0;
     const act = (s: MatchState): [PlayerInput, PlayerInput] => {
       const input = cpu(s);
@@ -306,12 +310,14 @@ describe('途中の球', () => {
     const player = state.players[1];
     expect(player.lastHit?.kind).toBe(kind);
     const { control } = hitSkills(skills, kind, isForehand(player.position, state.ball!.position, 1));
-    expect(aimX).toBeCloseTo(control === 5 ? -2.4 : -1.8);
+    // ネット前では厳しいコース
+    const [narrow, wide] = kind === 'volley' ? [-2.9, -3.3] : [-2.2, -2.9];
+    expect(aimX).toBeCloseTo(control === 5 ? wide : narrow);
   });
 
-  it('サーブとボレーは球威と安定感、ストロークは打つ側の段階を使う', () => {
+  it('サーブ、ボレー、スマッシュは球威と安定感、ストロークは打つ側の段階を使う', () => {
     const skills: Skills = { ...NEW_SKILLS, forehand: 1, backhand: 2, power: 3, control: 4 };
-    for (const kind of ['serve', 'volley'] as const) {
+    for (const kind of ['serve', 'volley', 'smash'] as const) {
       expect(hitSkills(skills, kind, true)).toMatchObject({ power: 3, control: 4 });
       expect(hitSkills(skills, kind, false)).toMatchObject({ power: 3, control: 4 });
     }
@@ -346,7 +352,7 @@ describe('途中の球', () => {
       position: { x: 0, y: 1, z: -HALF_LENGTH },
       aim: { x: 0, z: 9 },
       moving: 0,
-      volley: false,
+      kind: 'stroke',
       shotStage: 0,
       secondServe: false,
     });
@@ -380,6 +386,86 @@ describe('途中の球', () => {
     expect(state.ball!.type).toBe('topspin');
   });
 
+  // ネット前で、頭上へ来た球を打つ
+  const hitHigh = (shot: ShotType, height: number, bounces = 0) => {
+    const start = flying(1, { x: 0.5, y: height, z: 3 }, { x: 0, y: 0, z: 12 }, { x: 0, z: 3.5 });
+    start.ball = { ...start.ball!, bounces };
+    start.players[0].skills = { ...NEW_SKILLS, shots: ['lob', 'drop', 'flat'], power: 1, forehand: 3, backhand: 3 };
+    start.players[0].reserved = shot;
+    const input = { ...IDLE, aim: { x: 2, z: -8.5 } };
+    const { kind } = predictHit(start, 0)!;
+    const { state } = run(start, () => [input, IDLE], () => 0.5, (s) => paused(s) || s.shots === 2);
+    // 構えに使う先読みと、実際の打ち方の一致
+    expect(state.players[0].lastHit?.kind).toBe(kind);
+    return { kind, type: state.ball!.type, power: state.ball!.power, speed: length(state.ball!.velocity) };
+  };
+
+  it.each([0, 1])('頭上の球をトップスピンかフラットで打つと、球威の段階を使うスマッシュになる (バウンド%i回)', (bounces) => {
+    for (const shot of ['topspin', 'flat'] as const) {
+      const smash = hitHigh(shot, SMASH_HEIGHT + 0.3, bounces);
+      expect(smash).toMatchObject({ kind: 'smash', type: 'flat', power: 1 });
+      expect(smash.speed).toBeGreaterThan(hitHigh('slice', SMASH_HEIGHT + 0.3, bounces).speed * 1.5);
+    }
+  });
+
+  it('低い球と、スライス、ロブ、ドロップではスマッシュにならない', () => {
+    expect(hitHigh('topspin', SMASH_HEIGHT - 0.1)).toMatchObject({ kind: 'volley', type: 'topspin' });
+    for (const shot of ['slice', 'lob', 'drop'] as const) {
+      expect(hitHigh(shot, SMASH_HEIGHT + 0.3)).toMatchObject({ kind: 'volley', type: shot });
+    }
+  });
+
+  it('CPUは浅いロブを前に出てスマッシュし、深いロブでは減る', () => {
+    const smashed = (depth: number) => {
+      let count = 0;
+      for (let i = 0; i < 40; i++) {
+        const rng = seededRng(i);
+        const { position, velocity } = plan({
+          type: 'lob',
+          kind: 'stroke',
+          skills: { power: 5, control: 5 },
+          position: { x: 0, y: 1, z: HALF_LENGTH },
+          aim: { x: (i % 5) - 2, z: -depth },
+          moving: 0,
+          shotStage: 5,
+          secondServe: false,
+        });
+        const start = flying(0, position, velocity, { x: 0, z: -12.7 });
+        start.ball = { ...start.ball!, type: 'lob', spin: spinVector('lob', velocity) };
+        const cpu = createCpu(1, 10, rng);
+        const { state } = run(start, (s) => [IDLE, cpu(s)], rng, (s) => paused(s) || s.shots === 2);
+        if (state.players[1].lastHit?.kind === 'smash') count++;
+      }
+      return count / 40;
+    };
+    expect(smashed(6)).toBeGreaterThan(0.7);
+    expect(smashed(10.3)).toBeLessThan(0.5);
+  });
+
+  // 0.9では判断を誤らず、小さい値から順に、強引、甘い球、相手のいる側
+  it.each<[string, number, number, { x: number; z: number }]>([
+    ['Lv1で強引に打つ', 1, 0.14, { x: -3.6, z: 10.3 }],
+    ['Lv1で甘い球を返す', 1, 0.34, { x: -0.38, z: 6.5 }],
+    ['Lv1で相手のいる側に打つ', 1, 0.49, { x: 2.2, z: 9 }],
+    ['Lv1で相手から遠い側に打つ', 1, 0.51, { x: -2.2, z: 9 }],
+    ['Lv10で強引に打つ', 10, 0.09, { x: -3.6, z: 10.3 }],
+    ['Lv10で甘い球を返す', 10, 0.19, { x: -0.74, z: 6.5 }],
+    ['Lv10で相手のいる側に打つ', 10, 0.24, { x: 2.2, z: 9 }],
+    ['Lv10で相手から遠い側に打つ', 10, 0.26, { x: -2.2, z: 9 }],
+  ])('CPUの判断: %s', (_, level, value, aim) => {
+    let state = flying(0, { x: 0, y: 1, z: 11 }, { x: 0, y: 6, z: -17 }, { x: 0, z: -12.7 });
+    state.players[0].position = { x: 2, z: 12 };
+    const cpu = createCpu(1, level, () => value);
+    let input = cpu(state);
+    for (let i = 0; i < 400 && !input.shot; i++) {
+      state = step(state, [IDLE, input], PERFECT);
+      input = cpu(state);
+    }
+    expect(input.shot).toBe('topspin');
+    expect(input.aim.x).toBeCloseTo(aim.x, 1);
+    expect(input.aim.z).toBeCloseTo(aim.z);
+  });
+
   it('CPUは反応前にバウンドした浅いボレーも半分以上返す', () => {
     const rng = seededRng(2);
     let returned = 0;
@@ -390,7 +476,7 @@ describe('途中の球', () => {
         position: { x: 0, y: 1.2, z: 2 },
         aim: { x: ((i % 5) - 2) / 2, z: -5 },
         moving: 0,
-        volley: true,
+        kind: 'volley',
         shotStage: 0,
         secondServe: false,
       });
@@ -404,7 +490,7 @@ describe('途中の球', () => {
 });
 
 describe('CPU同士の試合', () => {
-  const play = (levels: [number, number], seed: number, tiebreak = false) => {
+  const playAll = (levels: [number, number], seed: number, tiebreak = false) => {
     const rng = seededRng(seed);
     const cpus = [createCpu(0, levels[0], rng), createCpu(1, levels[1], rng)] as const;
     return run(
@@ -412,8 +498,9 @@ describe('CPU同士の試合', () => {
       (s) => [cpus[0](s), cpus[1](s)],
       rng,
       (s) => s.phase.name === 'over',
-    ).state;
+    );
   };
+  const play = (...args: Parameters<typeof playAll>) => playAll(...args).state;
 
   it.each([1, 10])('Lv%i同士で最後まで進む', (level) => {
     const { score, phase } = play([level, level], 3);
@@ -470,6 +557,7 @@ describe('CPU同士の試合', () => {
       state = step(state, inputs, rng);
       for (const event of state.events) {
         if (event.kind !== 'hit' || event.hit.type !== 'flat') continue;
+        if (state.players[event.hit.player].lastHit?.kind === 'smash') continue;
         flats++;
         expect(event.hit.player).toBe(0);
         expect(event.hit.position.y).toBeGreaterThanOrEqual(FLAT_HEIGHT);
@@ -477,6 +565,18 @@ describe('CPU同士の試合', () => {
       }
     }
     expect(flats).toBeGreaterThan(5);
+  });
+
+  it.each([1, 5, 10])('Lv%i同士のラリーは、平均10球より短い', (level) => {
+    let points = 0;
+    let shots = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const { state, events } = playAll([level, level], seed);
+      expect(state.phase.name).toBe('over');
+      points += events.filter(({ kind }) => kind === 'point').length;
+      shots += state.shots;
+    }
+    expect(shots / points).toBeLessThan(10);
   });
 
   it('同じ乱数なら同じ結果になる', () => {

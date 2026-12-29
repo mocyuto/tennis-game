@@ -18,6 +18,8 @@ import { SHOT_TYPES, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage } from './skills';
 
 const PERFECT: Rng = () => 0;
+// 成功率を調べるときの練習の回数
+const ROUNDS = 20;
 const IDLE: PlayerInput = { move: { x: 0, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
 const stageOf = (shot: ShotType): Stage => STAGES.find((stage) => stage.shot === shot)!;
 
@@ -58,10 +60,10 @@ describe('練習', () => {
 
   it.each(SHOT_TYPES)('%s は、スキル0段階でもばらつきを含めて6割以上成功する', (shot) => {
     const rng = seededRng(1);
-    const hits = Array.from({ length: 6 }, () => run(stageOf(shot), player(stageOf(shot), shot, 0.5), rng))
+    const hits = Array.from({ length: ROUNDS }, () => run(stageOf(shot), player(stageOf(shot), shot, 0.5), rng))
       .flatMap(({ practice }) => practice.results)
       .filter((verdict) => verdict === 'success').length;
-    expect(hits / (6 * BALLS)).toBeGreaterThan(0.6);
+    expect(hits / (ROUNDS * BALLS)).toBeGreaterThan(0.6);
   });
 
   it('打たなければポイントは入らず、サーブは打つまで待つ', () => {

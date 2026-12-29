@@ -8,7 +8,7 @@ export type Body = { position: Point; velocity: Point };
 export type Runner = Body & { skills: Pick<Skills, 'speed' | 'stop'> };
 
 // 段階0と最大での最高速度 (m/s)
-const RUN_SPEED = [6, 8] as const;
+const RUN_SPEED = [5.4, 6.4] as const;
 // 全速から止まるまでの秒数。ストップがOFFとONのとき
 const STOP_SECONDS = [0.2, 0.08] as const;
 const START_SECONDS = 0.5;

@@ -74,6 +74,18 @@ describe('サーバーから届くデータ', () => {
     expect([...kinds].sort()).toEqual(['bounce', 'fault', 'hit', 'over', 'pause', 'point', 'rally', 'serve']);
   });
 
+  it('打ち方は、決まった種類だけを受け取る', () => {
+    const state = toSnapshot(createFriendMatch(SKILLS));
+    const lastHit = (kind: string) => {
+      const players = [{ ...state.players[0], lastHit: { time: 1, kind } }, state.players[1]];
+      return parseServerMessage(JSON.stringify({ kind: 'state', gap: 0, state: { ...state, players } }));
+    };
+    for (const kind of ['stroke', 'volley', 'smash', 'serve']) {
+      expect(lastHit(kind)).toMatchObject({ state: { players: [{ lastHit: { time: 1, kind } }, {}] } });
+    }
+    expect(lastHit('other')).toBeNull();
+  });
+
   it('試合の形式を受け取る', () => {
     const state = toSnapshot(createFriendMatch(SKILLS, true));
     const start = parseServerMessage(JSON.stringify({ kind: 'start', look: DEFAULT_LOOK, skills: SKILLS, state }));

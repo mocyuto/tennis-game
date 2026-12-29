@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { HitKind } from '../core/match';
+import { SMASH_HEIGHT } from '../core/match';
 import type { ShotType } from '../core/shots';
+import type { HitKind } from '../core/swing';
 import { Body } from './body';
 import type { Look } from './look';
 import { Pose, sampleStroke, type LoopName, type Moves, type StrokeName } from './moves';
@@ -36,13 +37,11 @@ export type Motion = {
 };
 
 // 振り抜いた姿勢を保つ秒数。サーブは着地まで
-const FINISH_SECONDS = { stroke: 0.46, volley: 0.32, serve: 0.6 } satisfies Record<HitKind, number>;
+const FINISH_SECONDS = { stroke: 0.46, volley: 0.32, smash: 0.46, serve: 0.6 } satisfies Record<HitKind, number>;
 // 走り出すときに振り抜きを切り上げる秒数
 const CUT_SECONDS = 0.28;
 const SPLIT_SECONDS = 0.5;
 const WALK_FADE = 0.3;
-// サーブの振りで打つ高さの下限 (m)
-const SMASH_HEIGHT = 1.95;
 // 予測が揺れても振り方を変えない高さの幅 (m)
 const SMASH_MARGIN = 0.15;
 const SERVE_START = -0.6;

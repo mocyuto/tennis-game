@@ -35,17 +35,17 @@ export type ShotSpec = {
 export const SHOTS: Record<ShotType, ShotSpec> = {
   topspin: {
     serve: false,
-    launch: { speedKmh: [72, 120] },
+    launch: { speedKmh: [83, 138] },
     topRpm: 2800,
     sideRpm: 0,
-    bounce: { vertical: 0.75, forward: 0.8, sideways: 0 },
+    bounce: { vertical: 0.85, forward: 0.8, sideways: 0 },
     error: { turnDeg: 1.1, angleDeg: 0.85, speed: 0.02 },
     moving: { error: 1.6, slowdown: 0.2 },
     basic: true,
   },
   slice: {
     serve: false,
-    launch: { speedKmh: [65, 88] },
+    launch: { speedKmh: [70, 92] },
     topRpm: -1800,
     sideRpm: 0,
     bounce: { vertical: [0.75, 0.6], forward: [0.5, 0.75], sideways: 0 },
@@ -75,7 +75,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   flat: {
     serve: false,
-    launch: { speedKmh: [85, 140] },
+    launch: { speedKmh: [98, 161] },
     topRpm: 800,
     sideRpm: 0,
     bounce: { vertical: 0.72, forward: 0.65, sideways: 0 },
