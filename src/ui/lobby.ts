@@ -31,7 +31,7 @@ export class Lobby {
   // codeは、打ち間違えたときに直せるように残す合言葉
   showEntry(skills: Skills, error: string, code: string): void {
     this.open('', `
-      ${titleHtml('友だちと対戦')}
+      ${titleHtml('オンライン対戦')}
       <div class="panels">
         <section class="notice" ${error ? '' : 'hidden'}><p class="error" role="alert"></p></section>
         <section>
@@ -116,7 +116,7 @@ export class Lobby {
       ${titleHtml(won ? '勝ち！' : '負け…')}
       <div class="panels">
         <section>
-          <h2>友だちとの対戦</h2>
+          <h2>オンライン対戦</h2>
           <p class="games">${own} - ${rival}</p>
           <div class="enter"><button type="button" class="rematch">もう一度対戦する</button></div>
         </section>

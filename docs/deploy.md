@@ -1,6 +1,6 @@
 # オンライン対戦の公開手順
 
-サーバーをCloudflareに公開し、[公開ページ](https://mocyuto.github.io/tennis-game/)に「友だちと対戦」を表示する。コマンドは、リポジトリの一番上のフォルダで実行する。
+サーバーをCloudflareに公開し、[公開ページ](https://mocyuto.github.io/tennis-game/)に「オンライン対戦」を表示する。コマンドは、リポジトリの一番上のフォルダで実行する。
 
 ## 1. Cloudflareのアカウントを作る
 
@@ -73,7 +73,7 @@ gh run list --workflow deploy.yml --limit 1
 
 パソコンとスマホなど、2台で公開ページを開く。1台はWi-Fiを切り、別の回線にする。
 
-- 「友だちと対戦」が表示され、合言葉をコピーして相手に送れる。
+- 「オンライン対戦」が表示され、合言葉をコピーして相手に送れる。
 - 合言葉で参加し、3ゲーム先取の試合を最後まで遊べる。
 - 試合の途中で片方のページを閉じると、もう片方に「相手との接続が切れました。」と出る。
 
@@ -118,7 +118,7 @@ gh run list --workflow deploy-server.yml --limit 1
 
 ## 止めるとき
 
-「友だちと対戦」を隠す。
+「オンライン対戦」を隠す。
 
 ```bash
 gh variable delete VITE_SERVER_URL && gh workflow run deploy.yml --ref main

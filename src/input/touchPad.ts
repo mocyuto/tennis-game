@@ -37,6 +37,8 @@ export class TouchPad {
     root.addEventListener('pointercancel', (event) => this.release(event));
     window.addEventListener('blur', () => this.reset());
     root.addEventListener('contextmenu', (event) => event.preventDefault());
+    // iPhoneの画面の端からのスワイプで、試合が終わるのを防止
+    root.addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
   }
 
   setVisible(visible: boolean): void {

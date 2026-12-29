@@ -27,7 +27,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          # オンライン対戦のサーバーの接続先。未設定なら「友だちと対戦」は非表示
+          # オンライン対戦のサーバーの接続先。未設定なら「オンライン対戦」は非表示
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
