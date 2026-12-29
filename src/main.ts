@@ -92,6 +92,8 @@ type Game = {
 let game: Game | null = null;
 let practice: Practice | null = null;
 let online: OnlineMatch | null = null;
+// 友だちとの対戦で、どちらかの再接続を待っているか
+let suspended = false;
 let room: Room | null = null;
 let aimX = 0;
 // 画面の深さ。0が最初の画面、1がモードごとの画面とキャラクター、2が対戦待ち、試合、練習、結果
@@ -130,6 +132,7 @@ function openMenu(): void {
   game = null;
   practice = null;
   online = null;
+  suspended = false;
   room?.close();
   room = null;
   show('menu');
@@ -239,7 +242,9 @@ function enter(entry: Entry): void {
       }
       if (message.kind === 'start') startOnline(message, entered);
       if (message.kind === 'state') receive(message);
+      if (message.kind === 'wait') suspend('相手の再接続を待っています（最長1分）');
     },
+    () => suspend('再接続しています'),
     (reason) => {
       if (room === entered) showLobby(reason, 'code' in entry && !online ? entry.code : '');
     },
@@ -247,18 +252,24 @@ function enter(entry: Entry): void {
   room = entered;
 }
 
+// ページを閉じたことを、相手にすぐ伝えるための切断
+window.addEventListener('pagehide', () => room?.leave());
+
 // tick単位の端末の時計
 const clock = () => (performance.now() / 1000) * STEPS_PER_SECOND;
 
 function startOnline({ look, skills, state }: ServerMessage & { kind: 'start' }, { send }: Room): void {
   const match = new OnlineMatch(fromSnapshot(state, skills), send);
+  const resumed = online !== null;
   online = match;
+  suspended = false;
   start(
     'match',
     match.state,
     { next: (_, input) => match.next(input, clock()), finished: () => false },
     look,
   );
+  if (resumed) return hud.say('このポイントの最初から再開します');
   // 待っている人への合図
   sound.play({ kind: 'applause', game: false });
   if (document.hidden) {
@@ -266,6 +277,12 @@ function startOnline({ look, skills, state }: ServerMessage & { kind: 'start' },
     document.title = '相手が来ました！';
     document.addEventListener('visibilitychange', () => (document.title = title), { once: true });
   }
+}
+
+// 再開までの試合の停止
+function suspend(message: string): void {
+  suspended = true;
+  hud.say(message);
 }
 
 // サーバーで決まった結果の反映
@@ -352,7 +369,7 @@ function updateAim(state: MatchState): void {
 
 function updateGame(seconds: number): void {
   // 試合と練習は横向きのみ。友だちとの対戦は、相手がいるため止めない
-  if (!game || (isUpright() && !online)) return;
+  if (!game || suspended || (isUpright() && !online)) return;
   updateAim(game.state);
   game.behind += seconds * STEPS_PER_SECOND * (online?.rate ?? 1);
   for (; game.behind >= 1; game.behind--) {

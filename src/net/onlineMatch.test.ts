@@ -5,7 +5,7 @@ import type { Side } from '../core/score';
 import { FRIEND_LEVEL, randomSkills, type Skills } from '../core/skills';
 import { groundDistance } from '../core/vec';
 import { createCpu } from '../cpu/cpu';
-import { HostedMatch, createFriendMatch, type TimedInput } from './hostedMatch';
+import { HostedMatch, checkpointOf, createFriendMatch, type Checkpoint, type TimedInput } from './hostedMatch';
 import { OnlineMatch, type Update } from './onlineMatch';
 
 const LEVEL = 6;
@@ -128,7 +128,7 @@ describe('通信に遅れがある試合', () => {
     // GitHub Actionsでは、1試合の計算に5秒以上かかる場合あり
   }, 30_000);
 
-  it('操作が届かない選手を止め、30秒で打ち切る', () => {
+  it('操作が届かない選手を1秒で止め、5秒で切れたとみなす', () => {
     const host = new HostedMatch(SKILLS, seededRng(1));
     const input: PlayerInput = { move: { x: 1, z: 0 }, aim: { x: 0, z: -9 }, shot: null };
     host.receive(0, { tick: 1, at: 0, input }, 0);
@@ -137,13 +137,13 @@ describe('通信に遅れがある試合', () => {
     expect(host.state.players[1].velocity.x).toBeLessThan(0);
     host.advance(240);
     expect(host.state.players[1].velocity.x).toBeCloseTo(0);
-    host.receive(0, { tick: 3600, at: 0, input }, 3600);
-    expect([host.isAbandoned(3600), host.isAbandoned(3601)]).toEqual([false, true]);
+    host.receive(0, { tick: 600, at: 0, input }, 600);
+    expect([host.silentSides(600), host.silentSides(601)]).toEqual([[], [1]]);
   });
 
   it('まだ来ていない人は、5分待つ', () => {
     const host = new HostedMatch(SKILLS, seededRng(1));
-    expect([host.isAbandoned(300 * 120), host.isAbandoned(300 * 120 + 1)]).toEqual([false, true]);
+    expect([host.silentSides(300 * 120), host.silentSides(300 * 120 + 1)]).toEqual([[], [0, 1]]);
   });
 
   it('先の時点を名乗る操作も、1秒以内に使う', () => {
@@ -155,5 +155,52 @@ describe('通信に遅れがある試合', () => {
     host.receive(0, { tick: 1e9, at: 0, input }, 119);
     host.advance(125);
     expect(host.state.players[0].velocity.x).toBeGreaterThan(0);
+  });
+});
+
+describe('途中からの再開', () => {
+  const resume = (checkpoint: Checkpoint) => new HostedMatch(SKILLS, seededRng(1), false, checkpoint);
+  const phaseAfter = (host: HostedMatch, now: number) => {
+    host.advance(now);
+    return host.state.phase;
+  };
+
+  it('ポイントが決まった直後の記録から、得点、サーブ、体力を引き継ぐ', () => {
+    const host = new HostedMatch(SKILLS, seededRng(7), true);
+    const cpus = [createCpu(0, LEVEL, seededRng(1)), createCpu(0, LEVEL, seededRng(2))] as const;
+    let checkpoint: Checkpoint | null = null;
+    // どちらかの体力が減ったまま終わったポイントまで
+    for (let now = 0; !checkpoint?.stamina.some((left) => left < 1) && now < 120 * 600; now++) {
+      ([0, 1] as const).forEach((side) => {
+        host.receive(side, { tick: now + 1, at: now, input: cpus[side](host.viewFor(side, host.state).state) }, now);
+      });
+      const scored = host.advance(now + 1).some(({ events }) => events.some(({ kind }) => kind === 'point'));
+      if (scored) checkpoint = checkpointOf(host.state);
+    }
+    // 途切れずに続けた試合の、次のサーブの時点との比較
+    while (host.state.phase.name !== 'serve') host.advance(host.state.tick + 1);
+    const resumed = resume(checkpoint!);
+    expect(phaseAfter(resumed, 239)).toEqual({ name: 'pause', until: 240 });
+    expect(phaseAfter(resumed, 240)).toEqual({ name: 'serve', windup: null });
+    const { players, score, server, secondServe, ball } = resumed.state;
+    expect({ players, score, server, secondServe, ball }).toEqual({
+      players: host.state.players,
+      score: host.state.score,
+      server: host.state.server,
+      secondServe: false,
+      ball: null,
+    });
+  });
+
+  it('決着がついた直後の記録からは、ポイントを増やさずに終わる', () => {
+    const score = { tiebreak: false, points: [0, 0] as [number, number], games: [1, 3] as [number, number] };
+    const host = resume({ score, server: 0, stamina: [1, 1] });
+    expect(phaseAfter(host, 240)).toEqual({ name: 'over', winner: 1 });
+    expect(host.state.score).toEqual(score);
+  });
+
+  it('再開した後は、最初の操作も5秒までしか待たない', () => {
+    const host = resume(checkpointOf(createFriendMatch(SKILLS)));
+    expect([host.silentSides(600), host.silentSides(601)]).toEqual([[], [0, 1]]);
   });
 });

@@ -193,7 +193,7 @@ export class Hud {
     return this.root.querySelector<HTMLElement>(selector)!;
   }
 
-  private say(text: string): void {
+  say(text: string): void {
     this.find('.message').textContent = text;
   }
 }
