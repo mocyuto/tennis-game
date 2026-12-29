@@ -190,11 +190,13 @@ describe('移動', () => {
   };
   const withSkills = (speed: number, stop: number): Runner => ({ ...still, skills: { speed, stop } });
 
-  it('0.5秒で全速になり、0.5秒で止まる', () => {
+  it('0.5秒で全速になり、0.2秒で止まる', () => {
     const running = run(still, 1, 61);
+    const stopped = run(running, 0, 25);
     expect(runRatio(running)).toBeCloseTo(1);
-    expect(runRatio(run(running, 0, 30))).toBeGreaterThan(0.4);
-    expect(runRatio(run(running, 0, 61))).toBe(0);
+    expect(runRatio(run(running, 0, 12))).toBeGreaterThan(0.4);
+    expect(runRatio(stopped)).toBe(0);
+    expect(stopped.position.x - running.position.x).toBeLessThan(0.65);
   });
 
   it('足の速さを上げると、同じ時間で全速になり最高速度が上がる', () => {
@@ -203,12 +205,12 @@ describe('移動', () => {
     expect(runRatio(run(withSkills(5, 0), 1, 61))).toBeCloseTo(1);
   });
 
-  it('ストップを上げると、短い時間と距離で止まる', () => {
-    const running = run(withSkills(0, 5), 1, 61);
-    const stopped = run(running, 0, 25);
-    expect(runRatio(run(running, 0, 12))).toBeGreaterThan(0.4);
+  it('ストップがONなら、0.08秒で止まる', () => {
+    const running = run(withSkills(0, 1), 1, 61);
+    const stopped = run(running, 0, 10);
+    expect(runRatio(run(running, 0, 5))).toBeGreaterThan(0.4);
     expect(runRatio(stopped)).toBe(0);
-    expect(stopped.position.x - running.position.x).toBeLessThan(0.65);
+    expect(stopped.position.x - running.position.x).toBeLessThan(0.25);
     // 走り出しは変わらない
     expect(running.position).toEqual(run(still, 1, 61).position);
   });

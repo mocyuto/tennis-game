@@ -7,9 +7,10 @@ export type Body = { position: Point; velocity: Point };
 
 export type Runner = Body & { skills: Pick<Skills, 'speed' | 'stop'> };
 
-// 段階0と最大での最高速度 (m/s) と、全速から止まるまでの秒数
+// 段階0と最大での最高速度 (m/s)
 const RUN_SPEED = [6, 8] as const;
-const STOP_SECONDS = [0.5, 0.2] as const;
+// 全速から止まるまでの秒数。ストップがOFFとONのとき
+const STOP_SECONDS = [0.2, 0.08] as const;
 const START_SECONDS = 0.5;
 // ネットに触れない距離とコート周囲の余白
 export const MIN_NET_DISTANCE = 0.7;
@@ -21,7 +22,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 // 最高速度 (m/s) と、加速と減速の大きさ (m/s²)
 export function runPower({ skills }: Runner): { speed: number; start: number; stop: number } {
   const speed = atStage(RUN_SPEED, skills.speed);
-  return { speed, start: speed / START_SECONDS, stop: speed / atStage(STOP_SECONDS, skills.stop) };
+  return { speed, start: speed / START_SECONDS, stop: speed / STOP_SECONDS[skills.stop > 0 ? 1 : 0] };
 }
 
 // 入力方向への加速。入力がなければ減速
