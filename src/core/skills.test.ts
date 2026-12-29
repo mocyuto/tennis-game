@@ -11,6 +11,7 @@ import {
   addShotPoints,
   evenSkills,
   isUnlocked,
+  maxStage,
   parseFriendSkills,
   pointsLeft,
   raiseSkill,
@@ -18,6 +19,7 @@ import {
   resetSkills,
   shotPointsLeft,
   shotStage,
+  toggleStop,
   type SkillChoice,
   type Skills,
 } from './skills';
@@ -30,16 +32,17 @@ describe('振り分け', () => {
     expect(evenSkills(1)).toEqual(NEW_SKILLS);
     for (let level = 1; level <= MAX_LEVEL; level++) {
       const skills = evenSkills(level);
-      const stages = ABILITIES.map((ability) => skills[ability]);
+      const stages = ABILITIES.filter((ability) => ability !== 'stop').map((ability) => skills[ability]);
       expect(pointsLeft(level, skills)).toBe(0);
       expect(Math.max(...stages) - Math.min(...stages)).toBeLessThanOrEqual(1);
       if (Math.max(...stages) > 0) expect(skills.shots).toEqual(LEARNABLE_SHOTS);
     }
+    expect(evenSkills(MAX_LEVEL).stop).toBe(1);
   });
 
   it('友だちとの対戦では、18ポイントまでの振り分けを受け付ける', () => {
     expect(pointsLeft(FRIEND_LEVEL, NEW_SKILLS)).toBe(18);
-    const full: Skills = { ...NEW_SKILLS, speed: 5, stop: 5, forehand: 5, control: 1, shots: ['lob', 'drop'] };
+    const full: Skills = { ...NEW_SKILLS, speed: 5, stop: 1, forehand: 5, control: 5, shots: ['lob', 'drop'] };
     expect(parseFriendSkills(full)).toEqual(full);
     expect(parseFriendSkills(NEW_SKILLS)).toEqual(NEW_SKILLS);
     // 練習でためたポイントの除外
@@ -47,7 +50,7 @@ describe('振り分け', () => {
     for (const broken of [
       null,
       {},
-      { ...full, control: 2 },
+      { ...full, power: 1 },
       { ...NEW_SKILLS, speed: 6 },
       { ...NEW_SKILLS, speed: -1 },
       { ...NEW_SKILLS, shots: ['lob', 'lob'] },
@@ -67,9 +70,20 @@ describe('振り分け', () => {
   });
 
   it('最大段階と覚えた球種にはポイントを使わない', () => {
-    const skills = raise(10, ...Array<SkillChoice>(7).fill('stop'), 'lob', 'lob', 'topspin');
-    expect(skills).toEqual({ ...NEW_SKILLS, stop: MAX_STAGE, shots: ['lob'] });
-    expect(pointsLeft(10, skills)).toBe(12);
+    const skills = raise(10, ...Array<SkillChoice>(7).fill('speed'), 'stop', 'stop', 'lob', 'lob', 'topspin');
+    expect(skills).toEqual({ ...NEW_SKILLS, speed: MAX_STAGE, stop: 1, shots: ['lob'] });
+    expect(pointsLeft(10, skills)).toBe(11);
+  });
+
+  it('ストップは、1ポイントでONになり、OFFに戻すと返ってくる', () => {
+    const before = raise(2, 'speed');
+    const on = toggleStop(2, before);
+    expect(on).toEqual({ ...before, stop: 1 });
+    expect(pointsLeft(2, on)).toBe(0);
+    expect(toggleStop(2, on)).toEqual(before);
+    // ポイントがなければOFFのまま
+    const spent = raise(2, 'speed', 'power');
+    expect(toggleStop(2, spent)).toBe(spent);
   });
 
   it('最初から使えるのは3球種', () => {
@@ -86,7 +100,7 @@ describe('振り分け', () => {
       const level = (i % MAX_LEVEL) + 1;
       const skills = randomSkills(level, rng);
       expect(pointsLeft(level, skills)).toBe(0);
-      expect(Math.max(...ABILITIES.map((ability) => skills[ability]))).toBeLessThanOrEqual(MAX_STAGE);
+      for (const ability of ABILITIES) expect(skills[ability]).toBeLessThanOrEqual(maxStage(ability));
       expect(new Set(skills.shots).size).toBe(skills.shots.length);
       if (level === MAX_LEVEL) seen.add(JSON.stringify(skills));
     }
@@ -148,6 +162,16 @@ describe('保存データの検証', () => {
     expect(pointsLeft(7, progress.skills)).toBe(6);
   });
 
+  it.each([
+    [0, 0, 16],
+    [1, 1, 15],
+    [5, 1, 15],
+  ])('ストップが%i段階の保存データは%iになり、残りは%iポイント', (stop, on, left) => {
+    const skills = parseProgress({ level: 10, xp: 0, skills: { ...NEW_SKILLS, speed: 2, stop } })!.skills;
+    expect(skills).toEqual({ ...NEW_SKILLS, speed: 2, stop: on });
+    expect(pointsLeft(10, skills)).toBe(left);
+  });
+
   it('スキルのない保存データは、レベルに見合うポイントが未使用になる', () => {
     const progress = parseProgress({ level: 6, xp: 20 })!;
     expect(progress).toEqual({ level: 6, xp: 20, skills: NEW_SKILLS });
@@ -160,11 +184,12 @@ describe('保存データの検証', () => {
     ['項目の不足', { speed: 1, shots: [] }],
     ['負の段階', { ...NEW_SKILLS, speed: -1 }],
     ['最大を超える段階', { ...NEW_SKILLS, speed: 6 }],
+    ['最大を超えるストップ', { ...NEW_SKILLS, stop: 6 }],
     ['整数でない段階', { ...NEW_SKILLS, power: 1.5 }],
     ['最大を超えるフォアハンド', { ...NEW_SKILLS, forehand: 6 }],
     ['nullのバックハンド', { ...NEW_SKILLS, backhand: null }],
     ['文字列の段階', { ...NEW_SKILLS, power: '1' }],
-    ['ポイントの使いすぎ', { ...NEW_SKILLS, speed: 5, stop: 5, forehand: 5, backhand: 4 }],
+    ['ポイントの使いすぎ', { ...NEW_SKILLS, speed: 5, forehand: 5, backhand: 5, power: 4 }],
     ['配列でない球種', { ...NEW_SKILLS, shots: 'lob' }],
     ['知らない球種', { ...NEW_SKILLS, shots: ['smash'] }],
     ['最初から使える球種', { ...NEW_SKILLS, shots: ['topspin'] }],

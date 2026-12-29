@@ -507,6 +507,10 @@ kbd {
   background: color-mix(in srgb, var(--color) 30%, #fff);
 }
 
+#menu .skills .switch {
+  grid-template-columns: 1fr 100px;
+}
+
 #menu .skills .locked {
   background: var(--row);
 }

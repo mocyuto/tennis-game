@@ -10,7 +10,7 @@ import { DEFAULT_LOOK } from '../src/render/look';
 const INPUT = { move: { x: 1, z: 0 }, aim: { x: 2, z: -9 }, shot: 'slice' };
 const input = (value: unknown = INPUT, tick = 0) => JSON.stringify({ kind: 'input', tick, at: 0, input: value });
 
-const HOST: Skills = { ...NEW_SKILLS, speed: 5, stop: 5, power: 5, shots: ['lob', 'drop', 'flat'] };
+const HOST: Skills = { ...NEW_SKILLS, speed: 5, stop: 1, forehand: 4, power: 5, shots: ['lob', 'drop', 'flat'] };
 const GUEST: Skills = { ...NEW_SKILLS, backhand: 3 };
 const query = (skills: unknown) => `skills=${encodeURIComponent(JSON.stringify(skills))}`;
 

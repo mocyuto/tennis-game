@@ -3,9 +3,11 @@ import {
   LEARNABLE_SHOTS,
   MAX_STAGE,
   isUnlocked,
+  maxStage,
   pointsLeft,
   raiseSkill,
   resetSkills,
+  toggleStop,
   type Ability,
   type SkillChoice,
   type Skills,
@@ -42,6 +44,14 @@ export function createSkillPanel(
         <button type="button" data-skill="${ability}" aria-label="${name}${stage < MAX_STAGE ? 'を上げる' : 'は最大'}"
           aria-disabled="${left < 1 || stage === MAX_STAGE}">${stage < MAX_STAGE ? '＋' : '最大'}</button></li>`;
   };
+  const switchRow = (ability: Ability, left: number) => {
+    const { name, effect } = ABILITY_LABELS[ability];
+    const on = skills[ability] > 0;
+    return `
+      <li class="shot switch ${on ? '' : 'locked'}" style="--color: #ffab1f"><span>${name}<small>${effect}</small></span>
+        <button type="button" data-skill="${ability}" aria-label="${name}を${on ? 'OFF' : 'ON'}にする"
+          aria-disabled="${left < 1 && !on}">${on ? 'OFF' : 'ON'}にする</button></li>`;
+  };
   const shotRow = (type: (typeof LEARNABLE_SHOTS)[number], left: number) => {
     const known = isUnlocked(type, skills);
     return `
@@ -63,14 +73,14 @@ export function createSkillPanel(
     const left = pointsLeft(level, skills);
     root.innerHTML = `
       <h2>スキル<span class="${left > 0 ? 'left some' : 'left'}">残り ${left} ポイント</span></h2>
-      <ul>${ABILITIES.map((ability) => abilityRow(ability, left)).join('')}</ul>
+      <ul>${ABILITIES.map((ability) => (maxStage(ability) > 1 ? abilityRow : switchRow)(ability, left)).join('')}</ul>
       <ul class="learn">${LEARNABLE_SHOTS.map((type) => shotRow(type, left)).join('')}</ul>
       <button type="button" class="reset" aria-disabled="${left === pointsLeft(level, resetSkills(skills))}">すべて振り直す</button>
       ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じると振り分けが元に戻ります。</p>'}`;
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-skill]')) {
       const choice = button.dataset.skill as SkillChoice;
       button.addEventListener('click', () =>
-        update(raiseSkill(level, skills, choice), `[data-skill=${choice}]`),
+        update(choice === 'stop' ? toggleStop(level, skills) : raiseSkill(level, skills, choice), `[data-skill=${choice}]`),
       );
     }
     root.querySelector('.reset')!.addEventListener('click', () => update(resetSkills(skills), '.reset'));
