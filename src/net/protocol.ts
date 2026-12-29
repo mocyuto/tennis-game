@@ -5,7 +5,7 @@ import { SHOT_TYPES } from '../core/shots';
 import { FRIEND_LEVEL, parseFriendSkills, type Skills } from '../core/skills';
 import type { Vec3 } from '../core/vec';
 import { DEFAULT_LOOK, parseLook, type Look } from '../render/look';
-import type { TimedInput } from './hostedMatch';
+import type { Checkpoint, TimedInput } from './hostedMatch';
 import {
   boolean,
   integer,
@@ -32,16 +32,21 @@ export type ServerMessage =
   // lookは相手の見た目。skillsは、受け取る人、相手の順
   | { kind: 'start'; look: Look; skills: [Skills, Skills]; state: Snapshot }
   // gapは、受け取る端末の時計とのずれ
-  | { kind: 'state'; gap: number | null; state: Snapshot };
+  | { kind: 'state'; gap: number | null; state: Snapshot }
+  // 相手の再接続待ち。試合の再開は、もう1度のstart
+  | { kind: 'wait' };
 
-// サーバーから切断するときの理由
+// 切断するときの理由
 export const CLOSE = {
   over: 1000,
+  // 端末から。つなぎ直すための切断
+  retry: 4000,
   invalid: 4400,
   notFound: 4404,
   expired: 4408,
   timeUp: 4409,
   left: 4410,
+  silent: 4411,
   busy: 4429,
 } as const;
 
@@ -52,6 +57,9 @@ export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 // 相手を待つ時間と、1試合の上限
 export const WAIT_MS = 5 * 60_000;
 export const MATCH_MS = 30 * 60_000;
+// 何も届かない相手を切れたとみなすまでと、再接続を待つ時間
+export const SILENCE_MS = 5_000;
+export const RETURN_MS = 60_000;
 // 電波の回復後にまとめて届く分を見込んだ、1人から10秒間に受け付ける数
 export const MAX_MESSAGES = 600;
 
@@ -66,6 +74,8 @@ const point = object<Point>({ x: number, z: number });
 const vec = object<Vec3>({ x: number, y: number, z: number });
 
 const flying = { type: shot, power: number, position: vec, velocity: vec, spin: vec };
+
+const score = object<Score>({ tiebreak: boolean, points: pair(integer), games: pair(integer) });
 
 const snapshot = object<Snapshot>({
   tick: integer,
@@ -94,7 +104,7 @@ const snapshot = object<Snapshot>({
     pause: object({ until: number }),
     over: object({ winner: side }),
   }),
-  score: object<Score>({ tiebreak: boolean, points: pair(integer), games: pair(integer) }),
+  score,
   server: side,
   secondServe: boolean,
   shots: integer,
@@ -138,7 +148,10 @@ const serverMessage = tagged<ServerMessage, 'kind'>('kind', {
   room: object({ code: matching(CODE) }),
   start: object({ look, skills: pair(skills), state: snapshot }),
   state: object({ gap: nullable(number), state: snapshot }),
+  wait: object({}),
 });
+
+const checkpoint = object<Checkpoint>({ score, server: side, stamina: pair(number) });
 
 // 届いたデータの検査。想定外の形はnull
 function parse<T>(data: unknown, parser: Parser<T>, maxLength: number): T | null {
@@ -154,6 +167,8 @@ export const parseClientMessage = (data: unknown): ClientMessage | null =>
   parse(data, clientMessage, MAX_CLIENT_LENGTH);
 // 接続するときに送る、自分の振り分け
 export const parseSentSkills = (data: unknown): Skills | null => parse(data, skills, MAX_CLIENT_LENGTH);
+// サーバーが保存した途中経過。更新で形が変わった場合はnull
+export const parseCheckpoint = (data: unknown): Checkpoint | null => parse(data, checkpoint, MAX_CLIENT_LENGTH);
 export const parseServerMessage = (data: unknown): ServerMessage | null =>
   parse(data, serverMessage, MAX_SERVER_LENGTH);
 

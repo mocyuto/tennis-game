@@ -1,7 +1,8 @@
 import { env, exports } from 'cloudflare:workers';
-import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { abortAllDurableObjects, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import type { MatchState } from '../src/core/match';
+import type { MatchBall, MatchState } from '../src/core/match';
+import type { Side } from '../src/core/score';
 import { NEW_SKILLS, type Skills } from '../src/core/skills';
 import type { HostedMatch } from '../src/net/hostedMatch';
 import { CLOSE, MAX_MESSAGES, fromSnapshot, parseServerMessage, type ServerMessage } from '../src/net/protocol';
@@ -51,15 +52,17 @@ async function connect(path: string, headers?: Record<string, string>) {
   return { socket, received, closed, next, seen };
 }
 
+const KEYS = ['00000000-0000-4000-8000-000000000000', '11111111-1111-4111-8111-111111111111'] as const;
+
 async function createRoom(format = '') {
-  const host = await connect(`/rooms?${query(HOST)}&model=girl&wear=red${format}`);
+  const host = await connect(`/rooms?${query(HOST)}&key=${KEYS[0]}&model=girl&wear=red${format}`);
   const { code } = (await host.next()) as { code: string };
   return { host, code };
 }
 
 async function startRoom(format = '') {
   const { host, code } = await createRoom(format);
-  const guest = await connect(`/rooms/${code}?${query(GUEST)}&wear=blue&hairColor=<b>`);
+  const guest = await connect(`/rooms/${code}?${query(GUEST)}&key=${KEYS[1]}&wear=blue&hairColor=<b>`);
   const starts = [await host.next(), await guest.next()] as Extract<ServerMessage, { kind: 'start' }>[];
   return { host, guest, code, starts };
 }
@@ -135,11 +138,197 @@ describe('部屋', () => {
     expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
   });
 
+  it('サーバーの再起動で、待っている人がいなくなった部屋には入れない', async () => {
+    const { host, code } = await createRoom();
+    await abortAllDurableObjects();
+    await host.closed;
+    expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
+  });
+
   it('1人が抜けたら、もう1人も切断して部屋を閉じる', async () => {
     const { host, guest, code } = await startRoom();
     guest.socket.close(1000);
     expect(await host.closed).toBe(CLOSE.left);
     expect(await (await connect(`/rooms/${code}?${query(GUEST)}`)).closed).toBe(CLOSE.notFound);
+  });
+
+  describe('試合中の切断', () => {
+    const comeBack = (code: string, side: Side) =>
+      connect(`/rooms/${code}?${query(side === 0 ? HOST : GUEST)}&key=${KEYS[side]}`);
+    const inRoom = <T>(code: string, act: (match: HostedMatch) => T) =>
+      runInDurableObject(env.ROOMS.getByName(code), (room) => act((room as unknown as { match: HostedMatch }).match));
+    // 参加した人が1ポイント取った直後
+    const score = async (code: string) => {
+      await inRoom(code, (match) => {
+        const ball: MatchBall = {
+          ...{ type: 'topspin', power: 1, position: { x: 0, y: 0.1, z: 5 }, velocity: { x: 0, y: -3, z: 1 } },
+          ...{ spin: { x: 0, y: 0, z: 0 }, bounces: 1, hitter: 1, serve: false, touchedNet: false, shot: 1 },
+        };
+        match.state = { ...match.state, phase: { name: 'rally' }, ball };
+      });
+      await expect.poll(() => inRoom(code, ({ state }) => state.score.points)).toEqual([0, 1]);
+    };
+    // 届いている分を読み飛ばし、決まった種類の知らせを待つ
+    const until = async ({ next }: Awaited<ReturnType<typeof connect>>, kind: ServerMessage['kind']) => {
+      for (;;) {
+        const message = await next();
+        if (message.kind === kind) return message;
+      }
+    };
+
+    it.each([0, 1] as const)('切れた人(%i)が戻るまで待ち、得点を引き継いで再開する', async (side) => {
+      const { host, guest, code } = await startRoom();
+      await score(code);
+      const [lost, rest] = side === 0 ? [host, guest] : [guest, host];
+      lost.socket.close(CLOSE.retry);
+      await until(rest, 'wait');
+      const back = await comeBack(code, side);
+      const starts = [await until(back, 'start'), await until(rest, 'start')] as Extract<ServerMessage, { kind: 'start' }>[];
+      const own = side === 0 ? [0, 1] : [1, 0];
+      expect(starts.map(({ state }) => state.score.points)).toEqual([own, [...own].reverse()]);
+      expect(starts[0]!.skills).toEqual(side === 0 ? [HOST, GUEST] : [GUEST, HOST]);
+      expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, ...(side === 0 ? { wear: 'blue' } : { model: 'girl', wear: 'red' }) });
+    });
+
+    it('サーバーでは切れたと分からないうちに戻っても、再開する', async () => {
+      const { host, guest, code } = await startRoom();
+      await score(code);
+      const back = await comeBack(code, 1);
+      expect(await guest.closed).toBe(CLOSE.silent);
+      expect(await until(back, 'start')).toMatchObject({ state: { score: { points: [1, 0] } } });
+      expect(await until(host, 'start')).toMatchObject({ state: { score: { points: [0, 1] } } });
+      expect(await until(back, 'state')).toMatchObject({ state: { phase: { name: 'pause' } } });
+    });
+
+    it('操作が届かなくなった人を切断して待つ', async () => {
+      const { host, guest, code } = await startRoom();
+      host.socket.send(input());
+      await inRoom(code, (match) => {
+        (match as unknown as { heardAt: number[] }).heardAt[1] = -600;
+      });
+      expect(await guest.closed).toBe(CLOSE.silent);
+      await until(host, 'wait');
+      const start = await until(await comeBack(code, 1), 'start');
+      expect(start).toMatchObject({ state: { phase: { name: 'pause' }, score: { points: [0, 0] } } });
+    });
+
+    it('1分以内に戻らなければ終わる', async () => {
+      const { host, guest, code } = await startRoom();
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      const stub = env.ROOMS.getByName(code);
+      const alarm = await runInDurableObject(stub, (_, { storage }) => storage.getAlarm());
+      expect(alarm! - Date.now()).toBeGreaterThan(55_000);
+      expect(alarm! - Date.now()).toBeLessThanOrEqual(60_000);
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      expect(await host.closed).toBe(CLOSE.left);
+      expect(await (await comeBack(code, 1)).closed).toBe(CLOSE.notFound);
+    });
+
+    const alarmOf = (code: string) =>
+      runInDurableObject(env.ROOMS.getByName(code), (_, { storage }) => storage.getAlarm());
+    const setSaved = (code: string, changed: object) =>
+      runInDurableObject(env.ROOMS.getByName(code), (_, { storage }) => {
+        storage.kv.put('room', { ...storage.kv.get<object>('room'), ...changed });
+      });
+
+    it('止まっている時間も含めて、30分で終える', async () => {
+      const { host, guest, code } = await startRoom();
+      const endsAt = Date.now() + 40_000;
+      await setSaved(code, { endsAt });
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      const back = await comeBack(code, 1);
+      await until(back, 'start');
+      await expect.poll(() => alarmOf(code)).toBe(endsAt);
+      back.socket.close(CLOSE.retry);
+      await until(host, 'start');
+      await until(host, 'wait');
+      expect(await alarmOf(code)).toBe(endsAt);
+    });
+
+    it('待っている人が入り直しても、待つ期限は延びない', async () => {
+      const { host, guest, code } = await startRoom();
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      const limit = await alarmOf(code);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await until(await comeBack(code, 0), 'wait');
+      expect(await alarmOf(code)).toBe(limit);
+    });
+
+    it('戻れるのは10回まで', async () => {
+      const { host, code } = await startRoom();
+      for (let i = 0; i < 10; i++) await until(await comeBack(code, 1), 'start');
+      expect(await (await comeBack(code, 1)).closed).toBe(CLOSE.notFound);
+      expect(await host.closed).toBe(CLOSE.left);
+    });
+
+    it('接続だけが残り、進めていた試合が失われても再開する', async () => {
+      const { host, guest, code } = await startRoom();
+      await score(code);
+      await runInDurableObject(env.ROOMS.getByName(code), (room) => {
+        const lost = room as unknown as { match: null; timer: number };
+        clearInterval(lost.timer);
+        lost.match = null;
+      });
+      host.socket.send(input());
+      expect(await until(guest, 'start')).toMatchObject({ state: { score: { points: [1, 0] } } });
+    });
+
+    it('合い鍵を送らない古いページが切れたら、待たずに終わる', async () => {
+      const { host, code } = await createRoom();
+      const old = await connect(`/rooms/${code}?${query(GUEST)}`);
+      await until(host, 'start');
+      old.socket.close(CLOSE.retry);
+      expect(await host.closed).toBe(CLOSE.left);
+    });
+
+    it('待っている人がやめたら、すぐに終わる', async () => {
+      const { host, guest, code } = await startRoom();
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      host.socket.close();
+      await expect.poll(async () => (await comeBack(code, 1)).closed).toBe(CLOSE.notFound);
+    });
+
+    it('サーバーが再起動しても、2人が戻れば再開する', async () => {
+      const { host, guest, code } = await startRoom('&tiebreak=1');
+      await score(code);
+      await abortAllDurableObjects();
+      expect(await Promise.all([host.closed, guest.closed])).toEqual([1006, 1006]);
+      const first = await comeBack(code, 1);
+      await until(first, 'wait');
+      const second = await comeBack(code, 0);
+      expect(await until(first, 'start')).toMatchObject({ state: { score: { tiebreak: true, points: [1, 0] } } });
+      expect(await until(second, 'start')).toMatchObject({ state: { score: { tiebreak: true, points: [0, 1] } } });
+    });
+
+    it('合い鍵が違う人は、空いた席に入れない', async () => {
+      const { host, guest, code } = await startRoom();
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      for (const key of ['', '&key=', `&key=${KEYS[1].replaceAll('1', '2')}`]) {
+        expect(await (await connect(`/rooms/${code}?${query(GUEST)}${key}`)).closed).toBe(CLOSE.notFound);
+      }
+    });
+
+    it.each([
+      {
+        entries: [
+          { key: KEYS[0], skills: '{}', returns: 0 },
+          { key: KEYS[1], skills: JSON.stringify(GUEST), returns: 0 },
+        ],
+      },
+      { checkpoint: '{"score":{"tiebreak":false,"points":[0,0],"games":[0,0]},"server":0}' },
+    ])('更新で保存した内容の形が変わっていたら、終わる %#', async (changed) => {
+      const { host, guest, code } = await startRoom();
+      guest.socket.close(CLOSE.retry);
+      await until(host, 'wait');
+      await setSaved(code, changed);
+      await comeBack(code, 1);
+      expect(await host.closed).toBe(CLOSE.invalid);
+    });
   });
 
   it('終わった部屋の保存領域を消す', async () => {
