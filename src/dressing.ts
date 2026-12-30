@@ -34,6 +34,8 @@ const MOVES: ((time: number) => Motion)[] = [
   swing('topspin', RIGHT_BALL),
   swing('topspin', LEFT_BALL),
   swing('slice', LEFT_BALL),
+  swing('topspin', { right: 0.6, up: 1.22, forward: 0.48 }, 'volley'),
+  swing('topspin', { right: -0.48, up: 1.22, forward: 0.52 }, 'volley'),
   swing('flatServe', { right: 0.06, up: 2.68, forward: 0.42 }, 'serve'),
   () => ({ ...STILL, right: 5 }),
   () => ({ ...STILL, result: 'won' }),
