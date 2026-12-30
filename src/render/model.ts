@@ -6,7 +6,7 @@ import { showFace, type Face } from './face';
 import { LOOK_PARTS, type Look } from './look';
 import { PaintedTexture, cloth, skin } from './paint';
 import { createRacket } from './racket';
-import { toon, tube } from './shapes';
+import { toon } from './shapes';
 import { Skirt } from './skirt';
 
 const HEAD_SCALE = 0.92;
@@ -64,6 +64,24 @@ function fetchModel(kind: Kind): Promise<ArrayBuffer> {
   return file;
 }
 
+// 腕の断面に沿う楕円の輪。forearmは肘から手首
+function wristband(material: THREE.Material, forearm: THREE.Vector3): THREE.Group {
+  // 寸法は前腕の長さに対する割合。edgeの1つ目だけは、楕円の半径に対する割合
+  // 両端は丸めて、肌の内側まで
+  const edge = [[0.6, -0.06], [0.96, -0.06], [1, -0.05], [1, 0.05], [0.96, 0.06], [0.6, 0.06]] as const; // prettier-ignore
+  const band = new THREE.Mesh(new THREE.LatheGeometry(edge.map(([x, y]) => new THREE.Vector2(x, y)), 40), material);
+  band.scale.set(0.081, 1, 0.119);
+  // 関節を結ぶ線に対する、腕の太さの中心のずれと傾き
+  band.position.set(-0.006, 0, 0.004);
+  band.rotation.y = -0.08;
+  const wrist = new THREE.Group();
+  wrist.position.copy(forearm).multiplyScalar(0.88);
+  wrist.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), forearm.clone().normalize());
+  wrist.scale.setScalar(forearm.length());
+  wrist.add(band);
+  return wrist;
+}
+
 // 読み込んだ1人分のモデル
 export class Model {
   // 腰の関節の元の位置
@@ -95,12 +113,7 @@ export class Model {
     this.hips = this.bone('hips').position.clone();
     this.skirt = new Skirt(vrm);
     this.bone('rightHand').add(racket);
-    const band = tube(this.accents, 0.031, 0.033, 0.055, 0.0275);
-    const wrist = new THREE.Group();
-    wrist.rotation.z = Math.PI / 2;
-    wrist.position.x = this.bone('rightHand').position.x * 0.86;
-    wrist.add(band);
-    this.bone('rightLowerArm').add(wrist);
+    this.bone('rightLowerArm').add(wristband(accents, this.bone('rightHand').position));
     const head = new THREE.Group();
     head.scale.setScalar(HEAD_SCALE);
     // 房の根元の骨に、房の向きで通す輪
