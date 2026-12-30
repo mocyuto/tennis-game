@@ -82,7 +82,7 @@ export class Model {
   private readonly hairLines: MToonMaterial[] = [];
   private readonly hairTie: THREE.Mesh;
   private readonly skirt: Skirt;
-  private readonly bust: Bust;
+  readonly bust: Bust;
 
   constructor(
     readonly kind: Kind,

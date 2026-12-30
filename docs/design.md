@@ -374,7 +374,7 @@ function step(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: Rng): 
 
 PRでは、GitHub Actionsでテストとビルドをする。`main` に入った内容は、同じテストとビルドをしてから https://mocyuto.github.io/tennis-game/ に公開する。
 
-キャラクターのモデルは、VRoid Studioの公式サンプル（CC0、[入手元](https://opengameart.org/content/vroid-studio-cc0-models)）の `Base_Male` と `Base_Female` をもとに `tools/build_models.py` で作る。体と襟付きシャツ、下の服はサンプルのものを使い、顔の形、表情の絵、髪、Tシャツ、ノースリーブは `tools/models/` で作る。男女それぞれ1ファイル（約2.2 MB）に2つの髪型と3つの服装を含み、色はブラウザで塗る。読み込みと、髪の揺れには `@pixiv/three-vrm` を使う。スカートは太もも、女の子の胸は体の前へ回した腕の動きに合わせて動かす。
+キャラクターのモデルは、VRoid Studioの公式サンプル（CC0、[入手元](https://opengameart.org/content/vroid-studio-cc0-models)）の `Base_Male` と `Base_Female` をもとに `tools/build_models.py` で作る。体と襟付きシャツ、下の服はサンプルのものを使い、顔の形、表情の絵、髪、Tシャツ、ノースリーブは `tools/models/` で作る。男女それぞれ1ファイル（約2.2 MB）に2つの髪型と3つの服装を含み、色はブラウザで塗る。読み込みと、髪の揺れには `@pixiv/three-vrm` を使う。スカートは太もも、女の子の胸は体の前へ回した腕の動きに合わせて動かし、胸に埋まるひじは前へ出す。
 
 ラケット（`racket.glb`）と動き（`moves.json`）は、Blender 5.3で作る。動きのキーポーズは `tools/moves/clips.py` にあり、直したら次のコマンドで書き出す。手首が曲がりすぎる姿勢は、書き出すときに、ひじの向きと握る位置、ラケットの傾きを少し動かして直す。末尾に `.blend` のパスを足すと、Blenderで開いて動きを確かめられるファイルも保存する。
 

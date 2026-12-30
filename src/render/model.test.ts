@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BUST_BONES } from './bust';
 import { CLOTHES, PARTS } from './model';
 import boy from './models/boy.vrm?url&inline';
 import girl from './models/girl.vrm?url&inline';
@@ -17,4 +18,8 @@ describe.each([['男の子', boy], ['女の子', girl]])('%sのモデル', (_, u
     expect(nodes).toEqual(expect.arrayContaining([...Object.values(CLOTHES), 'HairShort', 'HairPony']));
     expect(materials).toEqual(expect.arrayContaining([...PARTS]));
   });
+});
+
+it('女の子のモデルに、腕に押されてへこむ胸の骨がある', async () => {
+  expect((await readNames(girl)).nodes).toEqual(expect.arrayContaining(Object.values(BUST_BONES)));
 });
