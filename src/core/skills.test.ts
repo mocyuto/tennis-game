@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseProgress, xpToNext } from './progress';
+import { addBeaten, parseBeaten, parseProgress, xpToNext } from './progress';
 import { seededRng } from './rng';
 import { MAX_LEVEL } from './shots';
 import {
@@ -133,6 +133,24 @@ describe('球種の段階', () => {
     expect(pointsLeft(2, skills)).toBe(1);
     expect(raiseSkill(2, skills, 'lob')).toBe(skills);
     expect(resetSkills(skills)).toEqual(withLob(20));
+  });
+});
+
+describe('勝ったCPUの最高レベル', () => {
+  it.each([
+    [0, 6, true, 6],
+    [6, 5, true, 6],
+    [6, 9, false, 6],
+  ])('Lv%iのときにLv%iと対戦して、勝ちが%sなら%i', (beaten, level, won, expected) => {
+    expect(addBeaten(beaten, level, won)).toBe(expected);
+  });
+
+  it.each([0, 6, MAX_LEVEL])('保存した内容を読み戻せる: %i', (beaten) => {
+    expect(parseBeaten(JSON.parse(JSON.stringify(beaten)))).toBe(beaten);
+  });
+
+  it.each([null, -1, MAX_LEVEL + 1, 6.5, '6', {}])('保存がないか、壊れていればnull: %j', (value) => {
+    expect(parseBeaten(value)).toBeNull();
   });
 });
 

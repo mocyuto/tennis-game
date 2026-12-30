@@ -24,8 +24,7 @@ export function skin(tone: Rgb, inner: string): Brush {
   const shorts = rgb(inner);
   return (pixels, i) => {
     const isCloth = pixels[i + 2]! > pixels[i]!;
-    const color = pixels[i + 1]! > 127 ? shorts : [255, 255, 255];
-    for (let k = 0; k < 3; k++) pixels[i + k] = isCloth ? color[k]! * 0.96 : pixels[i + k]! * tone[k]!;
+    for (let k = 0; k < 3; k++) pixels[i + k] = isCloth ? shorts[k]! * 0.96 : pixels[i + k]! * tone[k]!;
   };
 }
 

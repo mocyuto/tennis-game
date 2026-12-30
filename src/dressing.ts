@@ -53,11 +53,13 @@ export class Dressing {
   constructor(
     private readonly root: HTMLElement,
     private readonly scene: CourtScene,
+    // 勝ったことのあるCPUの最高レベル
+    private readonly beaten: () => number,
     onClose: () => void,
   ) {
     this.panel = new LookPanel(root, {
       onChange: (look) => this.change(look),
-      onRandom: () => this.change(randomLook(Math.random)),
+      onRandom: () => this.change(randomLook(Math.random, this.beaten())),
       onClose,
     });
     this.character.object.position.set(0, 0, STAND_Z);
@@ -70,6 +72,7 @@ export class Dressing {
     this.character.object.visible = active;
     if (!active) return;
     this.time = 0;
+    this.panel.unlock(this.beaten());
     this.panel.show(this.look, this.saved);
     this.panel.focus();
     this.character.setLook(this.look);

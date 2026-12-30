@@ -35,6 +35,13 @@ export const addPractice = (progress: Progress, cleared: boolean, points: ShotPo
     cleared ? XP_CLEAR : XP_NOT_CLEAR,
   );
 
+// 勝ったことのあるCPUの最高レベル。まだなければ0
+export const addBeaten = (beaten: number, level: number, won: boolean): number =>
+  won ? Math.max(beaten, level) : beaten;
+
+export const parseBeaten = (value: unknown): number | null =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_LEVEL ? (value as number) : null;
+
 // 保存データの検証。壊れていればnull、スキルだけが使えなければ未振り分け
 export function parseProgress(value: unknown): Progress | null {
   if (typeof value !== 'object' || value === null) return null;

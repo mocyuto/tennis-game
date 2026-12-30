@@ -20,6 +20,7 @@ const HAIR: Tone = { edge: 0.95, shift: -0.1, shade: '#8f8cc0', line: 0.0011 };
 const DRAWING: Tone = { edge: 1, shift: 1, shade: '#ffffff', line: 0 };
 const TONES: Record<string, Tone> = {
   Top: CLOTH,
+  TopPlain: CLOTH,
   Bottom: CLOTH,
   Shoes: CLOTH,
   Socks: CLOTH,

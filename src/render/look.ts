@@ -1,6 +1,7 @@
 import type { Rng } from '../core/rng';
 
-type Choice = { label: string; color?: string };
+// unlockは、選べるようになるCPUのレベル。そのレベル以上に勝つと解放
+type Choice = { label: string; color?: string; unlock?: number };
 
 const choices = <K extends string>(items: Record<K, Choice>) => items;
 
@@ -41,6 +42,14 @@ export const LOOK_PARTS = {
       dark: { label: '濃いめ', color: '#8a5638' },
     }),
   },
+  clothes: {
+    label: '服装',
+    choices: choices({
+      polo: { label: '襟付きシャツ' },
+      tee: { label: 'Tシャツ', unlock: 6 },
+      sleeveless: { label: 'ノースリーブ', unlock: 9 },
+    }),
+  },
   wear: {
     label: 'ウェアの色',
     choices: choices({
@@ -61,11 +70,23 @@ export type Look = { [K in LookPart]: keyof Parts[K]['choices'] };
 
 export const LOOK_PART_NAMES = Object.keys(LOOK_PARTS) as LookPart[];
 
+export const choicesOf = (part: LookPart): [string, Choice][] => Object.entries(LOOK_PARTS[part].choices);
+
+// beatenは、勝ったことのあるCPUの最高レベル
+export const isOpen = ({ unlock = 0 }: Choice, beaten: number): boolean => beaten >= unlock;
+
+// 最高レベルが上がって、新しく選べるようになった項目の名前
+export const newlyOpen = (before: number, after: number): string[] =>
+  LOOK_PART_NAMES.flatMap(choicesOf)
+    .filter(([, choice]) => !isOpen(choice, before) && isOpen(choice, after))
+    .map(([, { label }]) => label);
+
 export const DEFAULT_LOOK: Look = {
   model: 'boy',
   hairStyle: 'short',
   hairColor: 'navy',
   skin: 'light',
+  clothes: 'polo',
   wear: 'white',
 };
 
@@ -82,11 +103,20 @@ export function parseLook(value: unknown): Look | null {
   return look as Look;
 }
 
-export function randomLook(rng: Rng): Look {
+// 解放前の項目を初期値に戻した見た目
+export function openLook(look: Look, beaten: number): Look {
+  const closed = LOOK_PART_NAMES.filter((part) =>
+    choicesOf(part).some(([name, choice]) => name === look[part] && !isOpen(choice, beaten)),
+  );
+  return { ...look, ...Object.fromEntries(closed.map((part) => [part, DEFAULT_LOOK[part]])) };
+}
+
+// 解放済みの項目だけの組み合わせ
+export function randomLook(rng: Rng, beaten: number): Look {
   const look: Record<string, string> = {};
   for (const part of LOOK_PART_NAMES) {
-    const names = Object.keys(LOOK_PARTS[part].choices);
-    look[part] = names[Math.floor(rng() * names.length)]!;
+    const open = choicesOf(part).filter(([, choice]) => isOpen(choice, beaten));
+    look[part] = open[Math.floor(rng() * open.length)]![0];
   }
   return look as Look;
 }
@@ -95,9 +125,9 @@ export function randomLook(rng: Rng): Look {
 const shirtOf = ({ wear }: Look) => (wear === 'pink' ? 'white' : wear);
 
 // ウェアの上の色が相手と重ならない見た目
-export function rivalLook(own: Look, rng: Rng): Look {
+export function rivalLook(own: Look, rng: Rng, beaten: number): Look {
   for (;;) {
-    const look = randomLook(rng);
+    const look = randomLook(rng, beaten);
     if (shirtOf(look) !== shirtOf(own)) return look;
   }
 }

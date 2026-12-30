@@ -1,4 +1,4 @@
-import { LOOK_PARTS, LOOK_PART_NAMES, parseLook, type Look, type LookPart } from '../render/look';
+import { LOOK_PARTS, LOOK_PART_NAMES, choicesOf, isOpen, parseLook, type Look, type LookPart } from '../render/look';
 
 type Handlers = {
   onChange: (look: Look) => void;
@@ -7,7 +7,7 @@ type Handlers = {
 };
 
 function choiceButtons(part: LookPart): string {
-  return Object.entries(LOOK_PARTS[part].choices)
+  return choicesOf(part)
     .map(
       ([name, { label, color }]) => `
         <label class="${color ? 'swatch' : 'choice'}" title="${label}">
@@ -17,6 +17,13 @@ function choiceButtons(part: LookPart): string {
     )
     .join('');
 }
+
+// 解放前の項目と、その条件
+const lockNotes = (part: LookPart, beaten: number): string =>
+  choicesOf(part)
+    .filter(([, choice]) => !isOpen(choice, beaten))
+    .map(([, { label, unlock }]) => `<li>${label}は、Lv${unlock}以上のCPUに勝つと選べます</li>`)
+    .join('');
 
 // キャラクターの組み合わせを選ぶ欄
 export class LookPanel {
@@ -28,7 +35,7 @@ export class LookPanel {
       <h1>キャラクター</h1>
       <form>
         ${LOOK_PART_NAMES.map(
-          (part) => `<fieldset><legend>${LOOK_PARTS[part].label}</legend>${choiceButtons(part)}</fieldset>`,
+          (part) => `<fieldset><legend>${LOOK_PARTS[part].label}</legend>${choiceButtons(part)}<ul class="locks" id="${part}-locks"></ul></fieldset>`,
         ).join('')}
       </form>
       <label class="check"><input type="checkbox" class="back-view" />後ろから見る</label>
@@ -60,11 +67,20 @@ export class LookPanel {
     this.root.querySelector<HTMLInputElement>('form input:checked')!.focus();
   }
 
-  show(look: Look, saved: boolean): void {
+  // 解放した項目だけを選べる状態にする
+  unlock(beaten: number): void {
     for (const part of LOOK_PART_NAMES) {
-      const selector = `input[name="${part}"][value="${look[part]}"]`;
-      this.root.querySelector<HTMLInputElement>(selector)!.checked = true;
+      this.root.querySelector(`#${part}-locks`)!.innerHTML = lockNotes(part, beaten);
+      for (const [name, choice] of choicesOf(part)) this.input(part, name).disabled = !isOpen(choice, beaten);
     }
+  }
+
+  show(look: Look, saved: boolean): void {
+    for (const part of LOOK_PART_NAMES) this.input(part, look[part]).checked = true;
     this.root.querySelector<HTMLElement>('.error')!.hidden = saved;
+  }
+
+  private input(part: LookPart, name: string): HTMLInputElement {
+    return this.root.querySelector<HTMLInputElement>(`input[name="${part}"][value="${name}"]`)!;
   }
 }
