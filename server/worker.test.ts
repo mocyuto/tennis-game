@@ -62,7 +62,7 @@ async function createRoom(format = '') {
 
 async function startRoom(format = '') {
   const { host, code } = await createRoom(format);
-  const guest = await connect(`/rooms/${code}?${query(GUEST)}&key=${KEYS[1]}&wear=blue&hairColor=<b>`);
+  const guest = await connect(`/rooms/${code}?${query(GUEST)}&key=${KEYS[1]}&clothes=tee&wear=blue&hairColor=<b>`);
   const starts = [await host.next(), await guest.next()] as Extract<ServerMessage, { kind: 'start' }>[];
   return { host, guest, code, starts };
 }
@@ -104,7 +104,7 @@ describe('部屋', () => {
       ['start', [GUEST, HOST], 1],
     ]);
     // 相手の見た目。選べない値は初期値
-    expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, wear: 'blue' });
+    expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, clothes: 'tee', wear: 'blue' });
     expect(starts[1]!.look).toEqual({ ...DEFAULT_LOOK, model: 'girl', wear: 'red' });
   });
 
@@ -307,7 +307,7 @@ describe('部屋', () => {
       const own = side === 0 ? [0, 1] : [1, 0];
       expect(starts.map(({ state }) => state.score.points)).toEqual([own, [...own].reverse()]);
       expect(starts[0]!.skills).toEqual(side === 0 ? [HOST, GUEST] : [GUEST, HOST]);
-      expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, ...(side === 0 ? { wear: 'blue' } : { model: 'girl', wear: 'red' }) });
+      expect(starts[0]!.look).toEqual({ ...DEFAULT_LOOK, ...(side === 0 ? { clothes: 'tee', wear: 'blue' } : { model: 'girl', wear: 'red' }) });
     });
 
     it('サーバーでは切れたと分からないうちに戻っても、再開する', async () => {

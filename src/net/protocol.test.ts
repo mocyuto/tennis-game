@@ -94,10 +94,10 @@ describe('サーバーから届くデータ', () => {
 
   it('相手の見た目は選べるものだけを、振り分けは2人分を受け取る', () => {
     const state = toSnapshot(new HostedMatch(SKILLS, seededRng(1)).state);
-    const look = { ...DEFAULT_LOOK, wear: 'red', hairColor: '<b>' };
+    const look = { ...DEFAULT_LOOK, clothes: 'tee', wear: 'red', hairColor: '<b>' };
     const skills = [evenSkills(FRIEND_LEVEL), { ...NEW_SKILLS, speed: 5 }];
     const start = parseServerMessage(JSON.stringify({ kind: 'start', look, skills, state }));
-    expect(start).toMatchObject({ look: { ...DEFAULT_LOOK, wear: 'red' }, skills });
+    expect(start).toMatchObject({ look: { ...DEFAULT_LOOK, clothes: 'tee', wear: 'red' }, skills });
   });
 
   it.each([

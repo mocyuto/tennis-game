@@ -57,7 +57,7 @@ const growth = ({ before, progress, gained, saved }: Result): string => {
     ${levelsUp > 0 ? `<p class="up">レベルが${progress.level}に上がり、スキルポイントを${levelsUp * POINTS_PER_LEVEL}得ました</p>` : ''}
     ${gained > 0 ? `<p>経験値 +${gained}</p>` : ''}
     ${levelBar(progress)}
-    ${saved ? '' : '<p class="error">このブラウザには保存できないため、閉じるとレベルとポイントが元に戻ります。</p>'}`;
+    ${saved ? '' : '<p class="error">このブラウザには保存できないため、ページを閉じると元に戻ります。</p>'}`;
 };
 
 // 練習でポイントが入った球種と、段階の変化
@@ -181,12 +181,14 @@ export class Menu {
     `, progress);
   }
 
-  showResult(result: Result & { won: boolean; score: Score }): void {
-    const { won, score, progress } = result;
+  // unlockedは、この試合で選べるようになった服装の名前
+  showResult(result: Result & { won: boolean; score: Score; unlocked: string[] }): void {
+    const { won, score, progress, unlocked } = result;
     this.open(`
       <h1>${won ? '勝ち' : '負け'}　${score.games[0]} - ${score.games[1]}</h1>
       <div class="panels">
         <section>
+          ${unlocked.length > 0 ? `<p class="up">${unlocked.join('と')}を選べるようになりました。最初の画面の「キャラクター」で着替えられます</p>` : ''}
           ${growth(result)}
         </section>
         <section>

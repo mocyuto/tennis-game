@@ -2,6 +2,7 @@ import { MToonMaterial, VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneNa
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toAnime } from './anime';
+import { Bust } from './bust';
 import { showFace, type Face } from './face';
 import { LOOK_PARTS, type Look } from './look';
 import { PaintedTexture, cloth, skin } from './paint';
@@ -34,6 +35,13 @@ const WEAR: Record<Look['wear'], { top: string; accent: string; bottom: string }
   pink: { top: '#ffffff', accent: '#ff6f91', bottom: '#ff8fa9' },
 };
 
+// 服装ごとの形の名前
+export const CLOTHES: Record<Look['clothes'], string> = {
+  polo: 'WearPolo',
+  tee: 'WearTee',
+  sleeveless: 'WearSleeveless',
+};
+
 // 元の肌に掛ける色
 const SKIN_TONES: Record<Look['skin'], [number, number, number]> = {
   light: [1, 1, 1],
@@ -43,7 +51,7 @@ const SKIN_TONES: Record<Look['skin'], [number, number, number]> = {
 };
 
 // 選んだ色で塗る材質
-const PARTS = ['Top', 'Bottom', 'Shoes', 'Socks', 'Skin', 'FaceSkin', 'FaceBrow', 'HairShort', 'HairPony'] as const;
+export const PARTS = ['Top', 'TopPlain', 'Bottom', 'Shoes', 'Socks', 'Skin', 'FaceSkin', 'FaceBrow', 'HairShort', 'HairPony'] as const;
 type Part = (typeof PARTS)[number];
 
 const loader = new GLTFLoader();
@@ -92,6 +100,7 @@ export class Model {
   private readonly hairLines: MToonMaterial[] = [];
   private readonly hairTie: THREE.Mesh;
   private readonly skirt: Skirt;
+  readonly bust: Bust;
 
   constructor(
     readonly kind: Kind,
@@ -112,6 +121,7 @@ export class Model {
     this.bone('head').position.y += NECK_LENGTH;
     this.hips = this.bone('hips').position.clone();
     this.skirt = new Skirt(vrm);
+    this.bust = new Bust(vrm);
     this.bone('rightHand').add(racket);
     this.bone('rightLowerArm').add(wristband(accents, this.bone('rightHand').position));
     const head = new THREE.Group();
@@ -136,6 +146,7 @@ export class Model {
   // 姿勢を写し、髪と服を揺らす
   update(seconds: number): void {
     this.skirt.update(seconds);
+    this.bust.update();
     this.vrm.update(seconds);
   }
 
@@ -162,6 +173,7 @@ export class Model {
     const body = skin(SKIN_TONES[look.skin], bottom);
     const brushes: Record<Part, Brush> = {
       Top: cloth(top, accent),
+      TopPlain: cloth(top, accent),
       Bottom: cloth(bottom, accent),
       Shoes: cloth('#ffffff', accent),
       Socks: cloth('#ffffff', accent),
@@ -175,8 +187,10 @@ export class Model {
     // 髪の輪郭線は、髪の色を暗くした色
     for (const line of this.hairLines) line.outlineColorFactor.set(hair).multiplyScalar(0.12);
     this.accents.color.set(accent);
-    this.vrm.scene.getObjectByName('HairShort')!.visible = look.hairStyle === 'short';
-    this.vrm.scene.getObjectByName('HairPony')!.visible = look.hairStyle === 'ponytail';
+    const show = (name: string, visible: boolean) => (this.vrm.scene.getObjectByName(name)!.visible = visible);
+    show('HairShort', look.hairStyle === 'short');
+    show('HairPony', look.hairStyle === 'ponytail');
+    for (const [clothes, name] of Object.entries(CLOTHES)) show(name, look.clothes === clothes);
     this.hairTie.visible = look.hairStyle === 'ponytail';
   }
 

@@ -12,7 +12,7 @@ import {
   stepPractice,
   type Practice,
 } from './core/practice';
-import { addPractice, addResult } from './core/progress';
+import { addBeaten, addPractice, addResult } from './core/progress';
 import type { ShotType } from './core/shots';
 import { randomSkills } from './core/skills';
 import { createCpu } from './cpu/cpu';
@@ -24,12 +24,19 @@ import { MenuHero } from './menuHero';
 import { OnlineMatch } from './net/onlineMatch';
 import { fromSnapshot, type ServerMessage } from './net/protocol';
 import { ONLINE, enterRoom, type Entry, type Room } from './net/room';
-import { rivalLook, type Look } from './render/look';
+import { newlyOpen, rivalLook, type Look } from './render/look';
 import { MatchView } from './render/matchView';
 import { prefetchModels } from './render/model';
 import { CourtScene } from './render/scene';
 import { SHOT_COLORS } from './render/style';
-import { loadFriendSkills, loadProgress, saveFriendSkills, saveProgress } from './save/storage';
+import {
+  loadBeaten,
+  loadFriendSkills,
+  loadProgress,
+  saveBeaten,
+  saveFriendSkills,
+  saveProgress,
+} from './save/storage';
 import { Hud } from './ui/hud';
 import { SERVES, STROKES } from './ui/labels';
 import { Lobby } from './ui/lobby';
@@ -72,13 +79,14 @@ const lobby = new Lobby(element('menu'), {
     return saveFriendSkills(friendSkills);
   },
 });
-const dressing = new Dressing(element('dressing'), scene, () => {
+const dressing = new Dressing(element('dressing'), scene, () => beaten, () => {
   showMenu();
   document.querySelector<HTMLElement>('#menu .dress')!.focus();
 });
 const hero = new MenuHero(element('menu'), scene);
 
 let progress = loadProgress();
+let beaten = loadBeaten();
 let friendSkills = loadFriendSkills();
 let mode: 'menu' | 'match' | 'practice' | 'dressing' = 'menu';
 // 試合か練習の進行。nextは1ステップ分の進行で、finishedは終わって画面を切り替えたか
@@ -178,7 +186,7 @@ function start(
   name: 'match' | 'practice',
   state: MatchState,
   rules: Pick<Game, 'next' | 'finished'>,
-  rival: Look = rivalLook(dressing.look, Math.random),
+  rival: Look = rivalLook(dressing.look, Math.random, beaten),
 ): void {
   moveTo(2);
   game = { state, previous: state, behind: 0, ...rules };
@@ -197,7 +205,7 @@ function startMatch(opponentLevel: number): void {
     finished: (state) => {
       state.events.forEach((event) => hud.handle(event));
       if (state.phase.name !== 'over') return false;
-      finishMatch(state, state.phase.winner === 0);
+      finishMatch(state, state.phase.winner === 0, opponentLevel);
       return true;
     },
   });
@@ -320,14 +328,18 @@ function finishOnline({ score }: MatchState, won: boolean): void {
   hero.show(dressing.look, won ? 'cheer' : 'still');
 }
 
-function finishMatch({ score }: MatchState, won: boolean): void {
+function finishMatch({ score }: MatchState, won: boolean, opponentLevel: number): void {
   const before = progress;
   const result = addResult(progress, won);
   progress = result.progress;
-  const saved = saveProgress(progress);
+  // 別のタブで解放した記録を、古い値で上書きしないための読み直し
+  const known = Math.max(beaten, loadBeaten());
+  beaten = addBeaten(known, opponentLevel, won);
+  const unlocked = newlyOpen(known, beaten);
+  const saved = saveProgress(progress) && saveBeaten(beaten);
   openMenu();
   sound.play({ kind: 'result', won });
-  menu.showResult({ ...result, before, won, score, saved });
+  menu.showResult({ ...result, before, won, score, saved, unlocked });
   hero.show(dressing.look, won ? 'cheer' : 'still');
 }
 

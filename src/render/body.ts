@@ -1,5 +1,6 @@
 import type { VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
+import { placeOf, setWorldTurn, turnOf } from './bones';
 import type { Look } from './look';
 import { loadModel, type Model } from './model';
 import { loadMoves, type Joint, type Moves, type Pose } from './moves';
@@ -25,18 +26,10 @@ const SPINE = ['spine', 'chest', 'upperChest'] as const;
 const IDENTITY = new THREE.Quaternion();
 const PALM = new THREE.Vector3(0, -1, 0);
 
-const placeOf = (object: THREE.Object3D) => object.getWorldPosition(new THREE.Vector3());
-const turnOf = (object: THREE.Object3D) => object.getWorldQuaternion(new THREE.Quaternion());
-
 // yとzの向きから求める回転
 function facing(y: THREE.Vector3, z: THREE.Vector3): THREE.Quaternion {
   const basis = new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z);
   return new THREE.Quaternion().setFromRotationMatrix(basis);
-}
-
-function setWorldTurn(object: THREE.Object3D, turn: THREE.Quaternion): void {
-  object.quaternion.copy(turnOf(object.parent!).invert().multiply(turn));
-  object.updateWorldMatrix(false, true);
 }
 
 // 肘の曲がる向きを保ち、手首をtargetへ届かせる。手はturnの向き
@@ -141,6 +134,7 @@ export class Body {
     this.applyPose(frame.pose);
     this.turnHead(frame);
     this.updateRig();
+    model.bust.clearArms();
     this.holdRacket(frame);
     this.applyFace(mood, seconds);
     this.curlFingers('left', Math.max(RELAXED, frame.pose.hold));

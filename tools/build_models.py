@@ -7,7 +7,7 @@ Pillowが必要。
 
 色を塗る画像の約束。塗る側は src/render/paint.ts
 - 服、靴、靴下、髪、眉: 赤が明るさ(128で等倍)、緑が差し色の割合
-- 肌: 青が赤より強い点は布。緑が0で白、255で下の色
+- 肌: 青が赤より強い点は、下の色のインナー
 """
 
 import io
@@ -16,12 +16,14 @@ import math
 import struct
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from copy import copy
 from pathlib import Path
 
 from models.drawing import draw_faces
 from models.face import BOY, GIRL, jaw_target, paint_ears, reshape, shape_face
 from models.hair import make_hair, paint_locks
 from models.maths import clamp, cross, smooth, unit
+from models.wear import DARK, LIGHT, above, cut_skin, cut_wear, drape, has_collar, hiding
 from PIL import Image, ImageDraw
 
 COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -31,6 +33,7 @@ FORMATS = {5120: "b", 5121: "B", 5123: "H", 5125: "I", 5126: "f"}
 FLAT_SKIN = ((255, 227, 210), (255, 215, 173))
 # 元の体の画像の、平均の肌の色
 BODY_SKIN = (243, 208, 184)
+BONES = ("C_Hips", "R_UpperLeg", "L_UpperLeg", "R_Foot", "L_Foot")
 # 影の部分で、肌の色に掛ける割合
 SKIN_SHADOW = (0.86, 0.64, 0.56)
 
@@ -111,6 +114,26 @@ class Shape:
         self.weights += [(1.0, 0.0, 0.0, 0.0)] * len(points)
         faces.extend(first + i for t in triangles for i in t)
 
+    # 同じ頂点を使う、別の形
+    def part(self, faces):
+        other = copy(self)
+        other.faces = faces
+        other.compact()
+        return other
+
+    def add_cloth(self, name, cloth):
+        first = len(self.points)
+        self.points += cloth.points
+        self.normals += cloth.normals
+        self.uvs += cloth.uvs
+        for weights in cloth.weights:
+            top = sorted(weights.items(), key=lambda item: -item[1])[:4]
+            total = sum(w for _, w in top)
+            top += [(0, 0)] * (4 - len(top))
+            self.joints.append([j for j, _ in top])
+            self.weights.append([w / total for _, w in top])
+        self.faces.setdefault(name, []).extend(first + i for face in cloth.faces for i in face)
+
     # 使う頂点だけを残す
     def compact(self):
         used = sorted({i for faces in self.faces.values() for i in faces})
@@ -119,6 +142,15 @@ class Shape:
         for key in ("points", "normals", "uvs", "joints", "weights"):
             values = getattr(self, key)
             setattr(self, key, [values[i] for i in used])
+
+
+def triples(faces):
+    return [faces[i : i + 3] for i in range(0, len(faces), 3)]
+
+
+# 上着の画像で、襟の場所
+def is_collar(uvs):
+    return all(0.325 < u < 0.675 and v < 0.245 for u, v in uvs)
 
 
 # 腰から膝上をゆったりさせ、膝から下を切った短パン
@@ -179,7 +211,7 @@ def shape_socks(shape, top):
     shape.faces["Socks"] = socks
 
 
-# 腕を上げると肩から突き抜ける、袖の中の肌を外す
+# 腕を上げると肩から突き抜ける、袖の中の肌を外す。戻り値は外した三角形
 def hide_shoulders(shape):
     cuff, collar, _ = map(max, zip(*(shape.points[i] for i in set(shape.faces_of("Tops")))))
     faces = shape.faces_of("SKIN")
@@ -188,8 +220,9 @@ def hide_shoulders(shape):
         for i, (x, y, _) in ((i, shape.points[i]) for i in set(faces))
         if 0.085 < abs(x) < cuff - 0.06 and 1 < y < collar
     }
-    triangles = [faces[i : i + 3] for i in range(0, len(faces), 3)]
+    triangles = triples(faces)
     faces[:] = [i for t in triangles if not hidden.issuperset(t) for i in t]
+    return [t for t in triangles if hidden.issuperset(t)]
 
 
 # 腰を曲げるとスカートから突き抜ける、腰まわりの肌を外す
@@ -300,23 +333,32 @@ def paint_socks(top):
     return image
 
 
+# 左が生地、右が差し色で、下ほど明るい
+def paint_plain():
+    image = Image.new("RGBA", (32, 32))
+    for x in range(32):
+        for y in range(32):
+            shade = DARK + (LIGHT - DARK) * (y + 0.5) / 32
+            image.putpixel((x, y), code(shade, x >= 16))
+    return image
+
+
 # 素肌に、スカートや短パンの下のインナーを足す
 def paint_skin(male, width):
     inner = 0.565 if male else 0.6
-    white, bottom = 0, 255
     tone = FLAT_SKIN[male]
 
     def paint(u, v, pixel, _light, pixels):
         r, g, b, alpha = pixel
-        cloth = lambda kind: (0, kind, 255, alpha)
         leg = u < 0.24 or u > 0.76
         if male and leg and v > 0.905:
             # 元の長い靴下を、すぐ上の肌の色で消す
             r, g, b, _ = pixels[int(0.898 * width) * width + int(u * width)]
         elif (0.485 < v < inner) if leg else (0.43 < v < 0.6):
-            return cloth(bottom)
+            return 0, 0, 255, alpha
         elif not male and not leg and 0.13 < v < 0.31 and b > 205 and r < 240:
-            return cloth(white)
+            # 袖ぐりからのぞく上のインナーを、肌の色で消す
+            r, g, b = BODY_SKIN
         # 元の陰影を弱めて、平らな肌の色へ
         color = [c * (0.6 + 0.4 * p / q) for c, p, q in zip(tone, (r, g, b), BODY_SKIN)]
         # 顎の下に落ちる影。首の横の継ぎ目までに薄く
@@ -510,16 +552,16 @@ def add_body(builder, base, male):
     for i in set(shape.faces_of("SKIN")):
         if shape.points[i][1] > fit.chin - 0.02:
             shape.points[i] = reshape(fit, shape.points[i])
-    hide_shoulders(shape)
+    skin = base.json["skins"][1]
+    bones = {name: skin["joints"].index(base.node(f"J_Bip_{name}")) for name in BONES}
+    cloth = drape(shape, male, [bones["R_UpperLeg"], bones["L_UpperLeg"]], bones["C_Hips"])
+    shoulders = hide_shoulders(shape)
     if not male:
         hide_hips(shape)
     # 男は短い靴下、女は膝上まで
     sock_top = 0.925 if male else 0.668
     shape_socks(shape, sock_top)
-    skin = base.json["skins"][1]
-    feet = [skin["joints"].index(base.node(f"J_Bip_{side}_Foot")) for side in "RL"]
-    shape_sneakers(shape, feet)
-    shape.compact()
+    shape_sneakers(shape, [bones["R_Foot"], bones["L_Foot"]])
 
     def painted(name):
         index = next(p for p in base.vrm["materialProperties"] if p["name"] == name)
@@ -544,8 +586,35 @@ def add_body(builder, base, male):
             continue
         new_name = next(new for key, new in names.items() if key in name)
         materials[name] = builder.material(base, name, new_name, painted(name))
+    skin_name, tops_name = (next(n for n in shape.faces if key in n) for key in ("SKIN", "Tops"))
+    materials["Plain"] = builder.material(base, tops_name, "TopPlain", paint_plain())
     inverses = base.read(skin["inverseBindMatrices"])
-    builder.add("Body", shape, materials, skin["joints"], inverses)
+
+    def add(name, part):
+        builder.add(name, part, materials, skin["joints"], inverses)
+
+    # 着替える服は、それぞれ別の形。どれかの服で隠れる肌は、服ごとに切り分ける
+    tops = shape.faces.pop(tops_name)
+    bare = triples(shape.faces[skin_name])
+    over = above(cloth, shape, bare + shoulders)
+
+    def hidden(name):
+        depths = hiding(name, male)
+        return {i for i, point in over.items() if all(depth(point) > 0 for depth in depths)}
+
+    under = {name: hidden(name) for name in ("WearTee", "WearSleeveless")}
+    torso = [t for t in bare if any(not inside.isdisjoint(t) for inside in under.values())]
+    shape.faces[skin_name] = [i for t in bare if t not in torso for i in t]
+    add("Body", shape.part(shape.faces))
+    shown = [i for t in torso if not under["WearSleeveless"].issuperset(t) for i in t]
+    add("WearPolo", shape.part({tops_name: tops, skin_name: shown}))
+    for name in under:
+        collar = [i for t in triples(tops) if is_collar([shape.uvs[i] for i in t]) for i in t]
+        part = shape.part({tops_name: collar} if has_collar(name, male) else {})
+        part.add_cloth(skin_name, cut_skin(shape, torso + shoulders, over, name, male))
+        part.add_cloth("Plain", cut_wear(cloth, name, male))
+        part.compact()
+        add(name, part)
 
 
 # 描いた表情を載せた顔。戻り値は、笑ったときに顎を下げる設定
