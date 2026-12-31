@@ -1,6 +1,7 @@
 import type { VRMHumanBoneName } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { placeOf, setWorldTurn, turnOf } from './bones';
+import { Feet } from './feet';
 import type { Look } from './look';
 import { loadModel, type Model } from './model';
 import { loadMoves, type Joint, type Moves, type Pose } from './moves';
@@ -17,6 +18,8 @@ const RETRY_MS = 3000;
 const RELAXED = 0.35;
 // 首と頭で、顔の向きを分け合う割合
 const NECK = 0.4;
+// 足が浮いているとみなす、地面からの高さ (m)
+const LIFTED = 0.03;
 
 const LIMBS = ['right', 'left'].flatMap((side) =>
   ['Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot'].map((part) => side + part),
@@ -26,13 +29,15 @@ const SPINE = ['spine', 'chest', 'upperChest'] as const;
 const IDENTITY = new THREE.Quaternion();
 const PALM = new THREE.Vector3(0, -1, 0);
 
+type Vectors = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+
 // yとzの向きから求める回転
 function facing(y: THREE.Vector3, z: THREE.Vector3): THREE.Quaternion {
   const basis = new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z);
   return new THREE.Quaternion().setFromRotationMatrix(basis);
 }
 
-// 肘の曲がる向きを保ち、手首をtargetへ届かせる。手はturnの向き
+// 肘か膝の曲がる向きを保ち、手首か足首をtargetへ届かせる。手か足はturnの向き
 function reach(bones: THREE.Object3D[], target: THREE.Vector3, turn: THREE.Quaternion): void {
   const [upper, lower, hand] = bones as [THREE.Object3D, THREE.Object3D, THREE.Object3D];
   const [root, elbow, wrist] = [placeOf(upper), placeOf(lower), placeOf(hand)];
@@ -69,6 +74,9 @@ export type Frame = {
   shift: THREE.Vector3;
   // ラケットを球へ寄せる量 (m)
   touch: THREE.Vector3;
+  // このコマで進んだ距離 (m) と、足を地面に固定しない速さか
+  moved: THREE.Vector3;
+  running: boolean;
 };
 
 // 姿勢を写すモデル。-zが正面
@@ -83,6 +91,7 @@ export class Body {
   private readonly lastPosition = new THREE.Vector3();
   // 髪の揺れを止めて始める印
   private unsettled = false;
+  private readonly feet = new Feet();
 
   // 読み込みが終わるまでは前の見た目のまま
   setLook(look: Look): void {
@@ -134,6 +143,7 @@ export class Body {
     this.applyPose(frame.pose);
     this.turnHead(frame);
     this.updateRig();
+    this.plantFeet(frame, seconds);
     model.bust.clearArms();
     this.holdRacket(frame);
     this.applyFace(mood, seconds);
@@ -204,6 +214,24 @@ export class Body {
     const neck = chest.clone().slerp(head, NECK);
     this.model!.bone('neck').quaternion.copy(chest.invert().multiply(neck));
     this.model!.bone('head').quaternion.copy(neck.invert().multiply(head));
+  }
+
+  // 足を地面に固定した分の、脚の曲げ伸ばし
+  private plantFeet({ shift, moved, running }: Frame, seconds: number): void {
+    const model = this.model!;
+    const { scene } = model.vrm;
+    for (const side of ['right', 'left'] as const) {
+      const bones = (['UpperLeg', 'LowerLeg', 'Foot', 'Toes'] as const).map((part) => model.bone(`${side}${part}`));
+      const [hip, knee, ankle, toes] = bones.map((bone) => scene.worldToLocal(placeOf(bone)).add(shift)) as Vectors;
+      const raise = Math.min(ankle.y - model.footHeight.Foot, toes.y - model.footHeight.Toes);
+      const leg = { hip, ankle, toes, length: hip.distanceTo(knee) + knee.distanceTo(ankle), lifted: running || raise > LIFTED };
+      const away = this.feet.plant(side, leg, moved, seconds);
+      // 地面へのめり込みを防止
+      away.y += Math.max(0, -raise);
+      if (away.lengthSq() < 1e-8) continue;
+      const foot = bones[2]!;
+      reach(bones, placeOf(foot).add(away.applyQuaternion(turnOf(scene))), turnOf(foot));
+    }
   }
 
   // 打点へ右腕を寄せ、左手をラケットに添える

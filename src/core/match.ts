@@ -30,7 +30,7 @@ const CLAY_SMASH_HEIGHT = 2.3;
 // ネットを越えて打つのを防ぐ、打点とネットの最小距離
 const MIN_CONTACT_DEPTH = 0.2;
 export const SERVE_HEIGHT = 2.7;
-const SERVE_WINDUP = 0.6;
+const SERVE_WINDUP = 1;
 const PAUSE_AFTER_FAULT = 1.3;
 const PAUSE_AFTER_POINT = 2;
 // 着地点の計算を打ち切る秒数
@@ -310,8 +310,8 @@ export type Prediction = {
   seconds: number;
   position: Vec3;
   kind: HitKind;
-  // 球が届く範囲か
-  reachable: boolean;
+  // 打つときに立つ位置から打点までの水平距離 (m)
+  distance: number;
 };
 
 // 今の動きのまま進んだときに、sideの選手へ来る球の打点。来なければnull
@@ -326,11 +326,11 @@ export function predictHit(state: MatchState, side: Side): Prediction | null {
     const run = Math.min(i / STEPS_PER_SECOND, RUN_ON);
     const player = { position: { x: position.x + velocity.x * run, z: position.z + velocity.z * run } };
     if (canHit(ball, next, player, endOf(side), Infinity)) {
-      const reachable = distanceTo(ball, player) <= REACH;
+      const distance = distanceTo(ball, player);
       // 通り過ぎた球
-      if (i === 0 && !reachable) return null;
+      if (i === 0 && distance > REACH) return null;
       const kind = kindOf(reserved ?? 'topspin', ball, state.surface);
-      return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, reachable };
+      return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, distance };
     }
     ball = next;
   }

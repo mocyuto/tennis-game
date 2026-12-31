@@ -96,10 +96,11 @@ export class Hud {
 
   render(state: MatchState): void {
     const serving = state.phase.name === 'serve' && state.server === 0;
+    const windup = state.phase.name === 'serve' && state.phase.windup !== null;
     const { skills, reserved } = state.players[0];
     const { name } = state.phase;
     this.showStamina(state);
-    const key = JSON.stringify([state.score, state.server, state.secondServe, name, reserved]);
+    const key = JSON.stringify([state.score, state.server, state.secondServe, name, reserved, windup]);
     if (key === this.shown) return;
     this.shown = key;
 
@@ -119,7 +120,7 @@ export class Hud {
     if (state.phase.name === 'serve') {
       const second = state.secondServe ? 'セカンドサーブ' : '';
       const waiting = this.names[1] === 'CPU' ? '' : `${this.names[1]}のサーブを待っています`;
-      this.say(second || (serving ? 'サーブを打ってください' : waiting));
+      this.say(second || (windup ? '' : serving ? 'サーブを打ってください' : waiting));
     }
   }
 

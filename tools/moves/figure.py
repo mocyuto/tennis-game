@@ -134,14 +134,13 @@ class Pose:
         self.turn, self.at = {}, {}
 
 
-def solve(skeleton, c):
-    """cは腰、胸、ラケット、左手、足の位置と向き"""
+# 腰から頭までと、ラケットの位置と向き
+def torso(skeleton, c):
     pose = Pose()
     turn, at = pose.turn, pose.at
-    rest = skeleton.at
     between_ = skeleton.between
 
-    at["hips"] = rest["hips"] + c["hips_at"]
+    at["hips"] = skeleton.at["hips"] + c["hips_at"]
     turn["hips"] = c["hips"]
     share = IDENTITY.slerp(c["hips"].inverted() @ c["chest"], 1 / 3)
     order = ("hips", "spine", "chest", "upperChest")
@@ -155,54 +154,119 @@ def solve(skeleton, c):
     turn["head"] = c["head"]
 
     tip, normal = c["racket_tip"].normalized(), c["racket_face"]
-    normal = (normal - tip * normal.dot(tip)).normalized()
-    pose.racket = (c["grip"], tip, normal)
+    pose.racket = (c["grip"], tip, (normal - tip * normal.dot(tip)).normalized())
+    return pose
 
-    # 右手。握りの厚さの分だけ、面の向きと手のひらの向きをずらす
-    point, hold_tip, palm = hold_frame("R")
-    palm_out = Quaternion(tip, math.radians(c["roll"])) @ normal
+
+def grasp(pose, c, side, roll):
+    """ラケットを握る手首の位置と手の向き。rollは面に対する手のひらの角度"""
+    grip, tip, normal = pose.racket
+    point, hold_tip, palm = hold_frame(side)
+    palm_out = Quaternion(tip, math.radians(roll)) @ (normal if side == "R" else -normal)
     hand = between(hold_tip, palm, tip, palm_out)
-    wrist = c["grip"] - hand @ point
-    # ラケットを左手だけで持つ動きでは自由
+    place = grip if side == "R" else grip + tip * c["hold_at"]
+    return place - hand @ point, hand
+
+
+def solve(skeleton, c):
+    """cは腰、胸、ラケット、左手、足の位置と向き"""
+    pose = torso(skeleton, c)
+
+    # ラケットを左手だけで持つ動きでは、右手は自由
     if "wrist_r" in c:
-        wrist, hand = c["wrist_r"], c["hand_r"]
-    arm(skeleton, pose, "R", wrist, hand, c["elbow_r"], held="wrist_r" not in c)
+        arm(skeleton, pose, "R", c["wrist_r"], c["elbow_r"], c["hand_r"], c["loose_r"])
+    else:
+        wrist, held = grasp(pose, c, "R", c["roll"])
+        arm(skeleton, pose, "R", wrist, c["elbow_r"], held=held, hold=1)
 
     # 左手。holdが1でラケットに添え、0で自由
-    free, wrist = c["hand_l"], c["wrist_l"]
+    wrist, held = c["wrist_l"], None
     if c["hold"] > 0:
-        point, hold_tip, palm = hold_frame("L")
-        palm_out = Quaternion(tip, math.radians(c["roll_l"])) @ -normal
-        on_racket = between(hold_tip, palm, tip, palm_out)
-        held = c["grip"] + tip * c["hold_at"] - on_racket @ point
-        if free.dot(on_racket) < 0:
-            on_racket = -on_racket
-        free = free.slerp(on_racket, c["hold"])
-        wrist = wrist.lerp(held, c["hold"])
-    arm(skeleton, pose, "L", wrist, free, c["elbow_l"], held=c["hold"])
+        place, held = grasp(pose, c, "L", c["roll_l"])
+        wrist = wrist.lerp(place, c["hold"])
+    arm(skeleton, pose, "L", wrist, c["elbow_l"], c["hand_l"], c["loose_l"], held, c["hold"])
 
     for side in "RL":
         leg(skeleton, pose, side, c[f"foot_{side.lower()}"], c[f"step_{side.lower()}"])
     return pose
 
 
-# heldはラケットに添えた強さ。添えていない手は、手首の曲がる範囲に収める
-def arm(skeleton, pose, side, wrist, hand, pole, held):
-    name = SIDES[side]
+# 腕につられて上がり、前へ出る肩。戻り値は鎖骨の位置と回転、腕の付け根の位置
+def shoulder_of(skeleton, pose, side, wrist):
     sign = 1 if side == "R" else -1
-    turn, at = pose.turn, pose.at
-    chest = turn["upperChest"]
-    shoulder, upper, lower = f"{name}Shoulder", f"{name}UpperArm", f"{name}LowerArm"
-    at[shoulder] = at["upperChest"] + chest @ skeleton.between("upperChest", shoulder)
-
-    # 腕を上げると肩も上がり、前へ出すと肩も前へ出る
-    root = at[shoulder] + chest @ skeleton.between(shoulder, upper)
+    start, upper = f"{SIDES[side]}Shoulder", f"{SIDES[side]}UpperArm"
+    chest = pose.turn["upperChest"]
+    place = pose.at["upperChest"] + chest @ skeleton.between("upperChest", start)
+    root = place + chest @ skeleton.between(start, upper)
     aim = (chest.inverted() @ (wrist - root)).normalized()
     raised = math.radians(32) * max(0, aim.z) ** 1.3 - math.radians(5) * max(0, -aim.z)
     ahead = math.radians(20) * aim.y + math.radians(8) * max(0, -aim.x * sign)
     clavicle = Quaternion(UP, sign * ahead) @ Quaternion(FORWARD, -sign * raised)
-    turn[shoulder] = chest @ clavicle
-    root = at[shoulder] + turn[shoulder] @ skeleton.between(shoulder, upper)
+    turn = chest @ clavicle
+    return place, turn, place + turn @ skeleton.between(start, upper)
+
+
+# 胴の関節ごとの、そこから上の太さ。横の半径、前後の中心と半径(m)
+TRUNK = {"hips": (0.155, 0.012, 0.115), "spine": (0.135, 0.02, 0.1), "chest": (0.13, 0.025, 0.1), "upperChest": (0.15, 0.028, 0.098)}
+
+
+def buried(pose, root, elbow, wrist):
+    """腕が胴にめり込んだ深さ(m)"""
+    deepest = 0.0
+    for point in (root.lerp(elbow, 0.6), elbow, elbow.lerp(wrist, 0.4)):
+        for name, above in zip(TRUNK, (*list(TRUNK)[1:], "neck")):
+            inside = pose.turn[name].inverted() @ (point - pose.at[name])
+            if 0 < inside.z < (pose.at[above] - pose.at[name]).length:
+                wide, middle, deep = TRUNK[name]
+                deepest = max(deepest, (1 - math.hypot(inside.x / wide, (inside.y - middle) / deep)) * deep)
+    return deepest
+
+
+def reach(skeleton, c, side):
+    """腕の付け根から、ラケットを握る手首への向き"""
+    pose = torso(skeleton, c)
+    wrist, _ = grasp(pose, c, side, c["roll" if side == "R" else "roll_l"])
+    return (wrist - shoulder_of(skeleton, pose, side, wrist)[2]).normalized()
+
+
+def strains(skeleton, c, side, rolls, swings):
+    """握りの角度と、ひじの向きを振る角度ごとの、手首と前腕の無理と、胴へのめり込み"""
+    pose = torso(skeleton, c)
+    sign = 1 if side == "R" else -1
+    lower = f"{SIDES[side]}LowerArm"
+    first = skeleton.between(f"{SIDES[side]}UpperArm", lower)
+    second = skeleton.between(lower, f"{SIDES[side]}Hand")
+    axis = second.normalized()
+    pole = c["elbow_r" if side == "R" else "elbow_l"]
+    table = []
+    for roll in rolls:
+        wrist, hand = grasp(pose, c, side, float(roll))
+        *_, root = shoulder_of(skeleton, pose, side, wrist)
+        along = (wrist - root).normalized()
+        row = []
+        for swing in swings:
+            aim = Quaternion(along, math.radians(float(swing))) @ pole
+            middle, end, hinge = bend(root, wrist, first.length, second.length, aim)
+            forearm = end - middle
+            flex, bent = wrist_angles(side, hand, forearm)
+            twist = math.degrees(twist_angle(between(second, UP * sign, forearm, hinge).inverted() @ hand, axis))
+            row.append(
+                (max(0, abs(flex) - 25) / 20) ** 2
+                + (max(0, bent - 5, -bent - 15) / 12) ** 2
+                + (max(0, abs(twist) - 50) / 25) ** 2
+                + (buried(pose, root, middle, end) / 0.02) ** 2
+            )
+        table.append(row)
+    return table
+
+
+# freeは自由な手の向き、looseは前腕に沿わせる割合。heldはラケットを握る手の向き、holdは握る強さ
+def arm(skeleton, pose, side, wrist, pole, free=None, loose=1.0, held=None, hold=0.0):
+    name = SIDES[side]
+    sign = 1 if side == "R" else -1
+    turn, at = pose.turn, pose.at
+    shoulder, upper, lower = f"{name}Shoulder", f"{name}UpperArm", f"{name}LowerArm"
+    at[shoulder], turn[shoulder], root = shoulder_of(skeleton, pose, side, wrist)
 
     first, second = skeleton.between(upper, lower), skeleton.between(lower, f"{name}Hand")
     middle, end, hinge = bend(root, wrist, first.length, second.length, pole)
@@ -210,14 +274,29 @@ def arm(skeleton, pose, side, wrist, hand, pole, held):
     hinge_rest = UP * sign
     turn[upper] = between(first, hinge_rest, middle - root, hinge)
     turn[lower] = between(second, hinge_rest, end - middle, hinge)
-    hand = hand.slerp(limited(side, hand, end - middle), 1 - held)
-    # 手首のひねりは前腕と分け合う
     axis = second.normalized()
-    angle = twist_angle(turn[lower].inverted() @ hand, axis)
+    twist = lambda hand: twist_angle(turn[lower].inverted() @ hand, axis)
+
+    hand = turn[lower]
+    if free is not None and loose < 1:
+        free = limited(side, free, end - middle)
+        # 前腕がひねれる範囲への制限。真後ろに近いほど戻し、左右の間の飛びを防止
+        angle = twist(free)
+        eased = max(-math.pi / 2, min(math.pi / 2, angle)) * min(1, (math.pi - abs(angle)) / (math.pi / 2))
+        hand = nearer(hand, Quaternion(end - middle, eased - angle) @ free, 1 - loose)
+    if held is not None:
+        hand = nearer(hand, held, hold)
+    # 手首のひねりは前腕と分け合う
+    angle = twist(hand)
     pose.twist = {**getattr(pose, "twist", {}), side: math.degrees(angle)}
     turn[lower] = turn[lower] @ Quaternion(axis, angle * 0.65)
     turn[f"{name}Hand"] = hand
     pose.wrist = {**getattr(pose, "wrist", {}), side: wrist_angles(side, hand, end - middle)}
+
+
+# 近い向きを通る補間
+def nearer(start, end, amount):
+    return start.slerp(end if start.dot(end) >= 0 else -end, amount)
 
 
 # placeは足裏の位置、stepは(向き、かかとの上がり、横への傾き)の度数

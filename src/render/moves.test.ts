@@ -69,6 +69,45 @@ describe('Blenderで作った動き', () => {
     expect(half.carry).toBeCloseTo(0.5);
   });
 
+  it('右向きから左向きへ混ぜる間に、腰と胸が逆回りにねじれない', () => {
+    const [right, left] = [new Pose().sample(moves, 'ready', 0), new Pose().sample(moves, 'ready', 0)];
+    right.twist(-1.5, -1.8);
+    left.twist(1.5, 1.6);
+    for (let amount = 0; amount <= 1; amount += 0.1) {
+      const mixed = new Pose().copy(right).blend(left, amount);
+      const twist = mixed.yaw('upperChest') - mixed.yaw('hips');
+      expect(Math.abs(Math.atan2(Math.sin(twist), Math.cos(twist))), `${amount}`).toBeLessThan(0.4);
+    }
+  });
+
+  it('腰だけを回しても、体を傾けても、脚の向きは変わらない', () => {
+    const pose = new Pose().sample(moves, 'run', 0);
+    const thigh = () => pose.turn('hips', new THREE.Quaternion()).multiply(pose.turn('leftUpperLeg', new THREE.Quaternion()));
+    const [before, yaw] = [thigh(), pose.yaw('hips')];
+    pose.twistHips(0.4);
+    expect(pose.yaw('hips') - yaw).toBeCloseTo(0.4, 1);
+    expect(thigh().angleTo(before)).toBeLessThan(0.01);
+
+    // 右へ倒したときの、頭の側の右への動き
+    const head = () => new THREE.Vector3(0, 1, 0).applyQuaternion(pose.turn('upperChest', new THREE.Quaternion())).x;
+    const upright = head();
+    pose.tilt(new THREE.Vector3(0.2, 0, 0));
+    expect(head() - upright).toBeGreaterThan(0.1);
+    expect(thigh().angleTo(before)).toBeLessThan(0.01);
+  });
+
+  it('前の動きから移る間も、脚の動きは縮まない', () => {
+    const run = (time: number) => new Pose().sample(moves, 'run', time);
+    const thigh = (pose: Pose) => pose.turn('leftUpperLeg', new THREE.Quaternion());
+    const [from, start] = [new Pose().sample(moves, 'ready', 0), run(0)];
+    expect(distance([...run(0).follow(from, start, 0).values], [...from.values])).toBeLessThan(1e-3);
+    expect(distance([...run(0.2).follow(from, start, 1).values], [...run(0.2).values])).toBe(0);
+    const swing = thigh(run(0)).angleTo(thigh(run(0.2)));
+    expect(swing).toBeGreaterThan(0.2);
+    const moved = [0, 0.2].map((time) => thigh(run(time).follow(from, start, 0.3)));
+    expect(moved[0]!.angleTo(moved[1]!)).toBeCloseTo(swing, 3);
+  });
+
   it('打点の高さに合わせて、低い球と高い球の動きを混ぜる', () => {
     const at = (up: number) => [...sampleStroke(new Pose(), moves, 'forehand', up, 0).values];
     expect(distance(at(0.95), sample('forehandMid', 0))).toBeLessThan(1e-6);
