@@ -4,6 +4,7 @@ import { mirror, mirrorInput } from '../core/mirror';
 import type { Rng } from '../core/rng';
 import type { Score, Side } from '../core/score';
 import { FRIEND_LEVEL, type Skills } from '../core/skills';
+import type { Surface } from '../core/surface';
 import { SILENCE_MS } from './protocol';
 
 // tickは、操作を使う時点。atは、送った端末の時計
@@ -19,8 +20,8 @@ const SILENT_AFTER = (SILENCE_MS / 1000) * STEPS_PER_SECOND;
 // 再開してから、サーブを打てるようになるまで
 const RESTART_AFTER = 2 * STEPS_PER_SECOND;
 
-export const createFriendMatch = (skills: [Skills, Skills], tiebreak = false): MatchState =>
-  createMatch([FRIEND_LEVEL, FRIEND_LEVEL], 0, skills, tiebreak);
+export const createFriendMatch = (skills: [Skills, Skills], tiebreak = false, surface?: Surface): MatchState =>
+  createMatch([FRIEND_LEVEL, FRIEND_LEVEL], 0, skills, tiebreak, surface);
 
 // 途中から始めるための、ポイントの始まりの状態
 export type Checkpoint = { score: Score; server: Side; stamina: [number, number] };
@@ -33,8 +34,12 @@ export const checkpointOf = ({ score, server, players }: MatchState): Checkpoint
 });
 
 // 決着がついていれば、すぐに終わる試合
-export function resumeFriendMatch(skills: [Skills, Skills], { score, server, stamina }: Checkpoint): MatchState {
-  const first = createFriendMatch(skills);
+export function resumeFriendMatch(
+  skills: [Skills, Skills],
+  { score, server, stamina }: Checkpoint,
+  surface?: Surface,
+): MatchState {
+  const first = createFriendMatch(skills, score.tiebreak, surface);
   const player = (side: Side): Player => ({ ...first.players[side], stamina: stamina[side] });
   const state = setUpServe({ ...first, players: [player(0), player(1)], score, server });
   return { ...state, phase: { name: 'pause', until: RESTART_AFTER } };
@@ -55,8 +60,11 @@ export class HostedMatch {
     private readonly rng: Rng,
     tiebreak = false,
     checkpoint?: Checkpoint,
+    surface?: Surface,
   ) {
-    this.state = checkpoint ? resumeFriendMatch(skills, checkpoint) : createFriendMatch(skills, tiebreak);
+    this.state = checkpoint
+      ? resumeFriendMatch(skills, checkpoint, surface)
+      : createFriendMatch(skills, tiebreak, surface);
   }
 
   // 2人とも画面にいて、操作が届き始めたか

@@ -1,4 +1,5 @@
 import type { Skills } from '../core/skills';
+import type { Surface } from '../core/surface';
 import type { Look } from '../render/look';
 import type { TimedInput } from './hostedMatch';
 import {
@@ -35,8 +36,8 @@ const GONE = '切れている間に、部屋が閉じました。';
 // 部屋に入った後でも、つなぎ直さない切断
 const FINAL: number[] = [CLOSE.over, CLOSE.invalid, CLOSE.notFound, CLOSE.expired, CLOSE.timeUp, CLOSE.left];
 
-// 新しい部屋の形式、または相手の部屋の合言葉
-export type Entry = { tiebreak: boolean } | { code: string };
+// 新しい部屋の形式とコート、または相手の部屋の合言葉
+export type Entry = { tiebreak: boolean; surface: Surface } | { code: string };
 export type Room = {
   send: (timed: TimedInput) => void;
   // 画面を切り替えた後の切断。onEndは呼ばない
@@ -57,6 +58,7 @@ export function enterRoom(
   // keyは、切れた後に同じ人として戻るための合い鍵
   const params = new URLSearchParams({ ...look, skills: JSON.stringify(skills), key: crypto.randomUUID() });
   if ('tiebreak' in entry && entry.tiebreak) params.set('tiebreak', '1');
+  if ('surface' in entry) params.set('surface', entry.surface);
   let path = 'code' in entry ? `/rooms/${encodeURIComponent(entry.code)}` : '/rooms';
   let socket: WebSocket;
   // waitingは、部屋を作って相手を待つ間。何も届かないのが普通

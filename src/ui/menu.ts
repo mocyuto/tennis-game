@@ -86,6 +86,7 @@ export class Menu {
     private readonly onSettings: () => void,
     private readonly onBack: () => void,
     private readonly onSkills: (progress: Progress) => boolean,
+    private readonly surfacePicker: () => HTMLElement,
     // 対戦できない環境ではnull
     private readonly onFriend: (() => void) | null,
   ) {}
@@ -128,6 +129,7 @@ export class Menu {
         <section>
           ${levelBar(progress)}
         </section>
+        <section><div class="court-slot"></div></section>
         <section>
           <h2>相手を選ぶ（3ゲーム先取）</h2>
           ${this.opponentButtons(progress.level)}
@@ -145,6 +147,7 @@ export class Menu {
         <section>
           ${levelBar(progress)}
         </section>
+        <section><div class="court-slot"></div></section>
         <section>
           <h2>球種を選ぶ</h2>
           <ul class="stage-list">${STAGES.map(({ shot }) => `
@@ -204,6 +207,7 @@ export class Menu {
         </section>
         <section>
           <h2>次の試合</h2>
+          <div class="court-slot"></div>
           ${this.opponentButtons(progress.level)}
         </section>
         <div class="skill-slot"></div>
@@ -228,6 +232,7 @@ export class Menu {
         .querySelector('.skill-slot')
         ?.replaceWith(createSkillPanel(progress.level, progress.skills, (skills) => this.onSkills({ ...progress, skills })));
     }
+    this.root.querySelector('.court-slot')?.replaceWith(this.surfacePicker());
     this.root.hidden = false;
     this.root.scrollTop = 0;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-level]')) {

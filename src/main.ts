@@ -15,7 +15,7 @@ import {
 import { addBeaten, addPractice, addResult } from './core/progress';
 import { isCrucial } from './core/score';
 import type { ShotType } from './core/shots';
-import { randomSkills } from './core/skills';
+import { randomSkills, type Skills } from './core/skills';
 import { createCpu } from './cpu/cpu';
 import { Dressing } from './dressing';
 import { Controls } from './input/controls';
@@ -34,14 +34,17 @@ import {
   loadBeaten,
   loadFriendSkills,
   loadProgress,
+  loadSurface,
   saveBeaten,
   saveFriendSkills,
   saveProgress,
+  saveSurface,
 } from './save/storage';
 import { Hud } from './ui/hud';
 import { SERVES, STROKES } from './ui/labels';
 import { Lobby } from './ui/lobby';
 import { Menu } from './ui/menu';
+import { createSurfacePicker } from './ui/surfacePicker';
 
 // マウスの左右をコースに変える基準の奥行き
 const AIM_LINE_Z = -8;
@@ -55,6 +58,13 @@ const sound = new Sound();
 const matchView = new MatchView(scene);
 const hud = new Hud(element('hud'), () => page());
 const pad = TOUCH ? new TouchPad(element('pad'), controls, (x, y) => hud.slotAt(x, y)) : null;
+// 選ぶとすぐに背景へ反映
+const surfacePicker = () =>
+  createSurfacePicker(surface, (next) => {
+    surface = next;
+    saveSurface(surface);
+    scene.setSurface(surface);
+  });
 const menu = new Menu(
   element('menu'),
   showCpu,
@@ -68,10 +78,11 @@ const menu = new Menu(
     progress = next;
     return saveProgress(progress);
   },
+  surfacePicker,
   ONLINE ? () => showLobby() : null,
 );
 const lobby = new Lobby(element('menu'), {
-  onCreate: (tiebreak) => enter({ tiebreak }),
+  onCreate: (tiebreak) => enter({ tiebreak, surface }),
   onJoin: (code) => enter({ code }),
   onLeave: () => showLobby(),
   onAgain: () => showLobby(),
@@ -80,6 +91,7 @@ const lobby = new Lobby(element('menu'), {
     friendSkills = next;
     return saveFriendSkills(friendSkills);
   },
+  surfacePicker,
 });
 const dressing = new Dressing(element('dressing'), scene, () => beaten, () => {
   showMenu();
@@ -90,6 +102,7 @@ const hero = new MenuHero(element('menu'), scene);
 let progress = loadProgress();
 let beaten = loadBeaten();
 let friendSkills = loadFriendSkills();
+let surface = loadSurface();
 let mode: 'menu' | 'match' | 'practice' | 'dressing' = 'menu';
 // 試合か練習の進行。nextは1ステップ分の進行で、finishedは終わって画面を切り替えたか
 type Game = {
@@ -132,6 +145,7 @@ function show(next: typeof mode): void {
   pad?.setVisible(playing);
   dressing.setActive(mode === 'dressing');
   matchView.setVisible(playing, mode === 'match');
+  scene.setSurface(game?.state.surface ?? surface);
   scene.setAim(null);
   scene.setTarget(null);
   scene.setPanel(mode === 'dressing');
@@ -206,10 +220,8 @@ function start(
 
 function startMatch(opponentLevel: number): void {
   const cpu = createCpu(1, opponentLevel, Math.random);
-  const state = createMatch([progress.level, opponentLevel], 0, [
-    progress.skills,
-    randomSkills(opponentLevel, Math.random),
-  ]);
+  const skills: [Skills, Skills] = [progress.skills, randomSkills(opponentLevel, Math.random)];
+  const state = createMatch([progress.level, opponentLevel], 0, skills, false, surface);
   start('match', state, {
     next: (state, input) => step(state, [input, cpu(state)], Math.random),
     finished: (state) => {
@@ -222,7 +234,7 @@ function startMatch(opponentLevel: number): void {
 }
 
 function startPractice(shot: ShotType): void {
-  let current = createPractice(STAGES.find((stage) => stage.shot === shot)!, progress.skills);
+  let current = createPractice(STAGES.find((stage) => stage.shot === shot)!, progress.skills, surface);
   practice = current;
   start('practice', current.match, {
     next: (_, input) => {
@@ -232,7 +244,7 @@ function startPractice(shot: ShotType): void {
     finished: ({ events }) => {
       for (const event of events) {
         hud.handle(event);
-        if (event.kind === 'hit' && event.hit.player === 0) hud.showShot(event.hit);
+        if (event.kind === 'hit' && event.hit.player === 0) hud.showShot(event.hit, current.match.surface);
       }
       if (current.judged) {
         hud.showVerdict(current.judged);

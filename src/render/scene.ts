@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { AimPoint } from '../core/aim';
 import type { Area } from '../core/practice';
+import type { Surface } from '../core/surface';
 import { isUpright } from '../input/device';
-import { createCourt } from './court';
+import { Court } from './court';
 import { createCourtside } from './courtside';
 import { Stands } from './stands';
 
@@ -15,6 +16,7 @@ export class CourtScene {
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly stands = new Stands();
+  private readonly court = new Court();
   private hasPanel = false;
   private readonly aimMark: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   // 練習で球を入れる枠
@@ -26,7 +28,7 @@ export class CourtScene {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.autoClear = false;
-    this.root.add(createCourt(), createCourtside());
+    this.root.add(this.court.object, createCourtside());
 
     const sun = new THREE.DirectionalLight('#ffffff', 2);
     sun.position.set(6, 14, 8);
@@ -43,6 +45,11 @@ export class CourtScene {
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  setSurface(surface: Surface): void {
+    this.court.setSurface(surface);
+    this.stands.setSurface(surface);
   }
 
   setAim(aim: AimPoint | null, color = '#ffffff'): void {

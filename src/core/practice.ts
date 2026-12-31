@@ -14,6 +14,7 @@ import type { Rng } from './rng';
 import { NEW_SCORE } from './score';
 import { MIN_LEVEL, type ShotType } from './shots';
 import { LEARNABLE_SHOTS, NEW_SKILLS, type ShotPoints, type Skills } from './skills';
+import type { Surface } from './surface';
 import type { Vec3 } from './vec';
 
 // 1回の球数と、クリアに必要な成功数
@@ -135,11 +136,9 @@ function prepare(practice: Practice, seconds: number): Practice {
 }
 
 // 習得前の球種もすべて使える練習の開始
-export function createPractice(stage: Stage, skills: Skills): Practice {
-  const match = createMatch([MIN_LEVEL, MIN_LEVEL], 0, [
-    { ...skills, shots: LEARNABLE_SHOTS },
-    NEW_SKILLS,
-  ]);
+export function createPractice(stage: Stage, skills: Skills, surface: Surface = 'hard'): Practice {
+  const known = { ...skills, shots: LEARNABLE_SHOTS };
+  const match = createMatch([MIN_LEVEL, MIN_LEVEL], 0, [known, NEW_SKILLS], false, surface);
   if (stage.feed) {
     match.players[0].position = { x: 0, z: HALF_LENGTH + 0.8 };
     match.players[1].position = stage.feed.from;

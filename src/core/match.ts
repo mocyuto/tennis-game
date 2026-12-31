@@ -14,6 +14,7 @@ import {
 } from './score';
 import { SHOTS, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage, type Skills } from './skills';
+import type { Surface } from './surface';
 import { hitBall, type HitKind, type Swing } from './swing';
 import type { Vec3 } from './vec';
 
@@ -24,6 +25,8 @@ const LOW_BALL = 0.3;
 export const FLAT_HEIGHT = 1.3;
 // トップスピンとフラットがスマッシュになる打点の高さの下限
 export const SMASH_HEIGHT = 1.95;
+// 高く弾むクレーで、バウンド後の球に使う下限。ハードの1.95 mに当たる高さ
+const CLAY_SMASH_HEIGHT = 2.3;
 // ネットを越えて打つのを防ぐ、打点とネットの最小距離
 const MIN_CONTACT_DEPTH = 0.2;
 export const SERVE_HEIGHT = 2.7;
@@ -83,6 +86,7 @@ export type MatchEvent =
 
 export type MatchState = {
   tick: number;
+  surface: Surface;
   players: [Player, Player];
   ball: MatchBall | null;
   phase: Phase;
@@ -123,6 +127,7 @@ export function createMatch(
   server: Side = 0,
   skills: [Skills, Skills] = [NEW_SKILLS, NEW_SKILLS],
   tiebreak = false,
+  surface: Surface = 'hard',
 ): MatchState {
   const player = (side: Side): Player => ({
     position: { x: 0, z: 0 },
@@ -135,6 +140,7 @@ export function createMatch(
   });
   return setUpServe({
     tick: 0,
+    surface,
     players: [player(0), player(1)],
     ball: null,
     phase: { name: 'serve', windup: null },
@@ -180,9 +186,13 @@ function reserve(state: MatchState, side: Side, shot: ShotType | null): ShotType
   return players[side].reserved;
 }
 
+export const smashHeight = (surface: Surface, bounced: boolean): number =>
+  surface === 'clay' && bounced ? CLAY_SMASH_HEIGHT : SMASH_HEIGHT;
+
 // 球種と打点に応じた打ち方
-function kindOf(type: ShotType, { bounces, position }: MatchBall): HitKind {
-  if (position.y >= SMASH_HEIGHT && (type === 'topspin' || type === 'flat')) return 'smash';
+function kindOf(type: ShotType, { bounces, position }: MatchBall, surface: Surface): HitKind {
+  const high = position.y >= smashHeight(surface, bounces > 0);
+  if (high && (type === 'topspin' || type === 'flat')) return 'smash';
   return bounces === 0 ? 'volley' : 'stroke';
 }
 
@@ -246,8 +256,8 @@ function launchBall(
   };
 }
 
-function moveBall(ball: MatchBall): MatchBall {
-  const next = { ...ball, ...stepBall(ball) };
+function moveBall(ball: MatchBall, surface: Surface): MatchBall {
+  const next = { ...ball, ...stepBall(ball, surface) };
   const crossing = crossNet(ball.position, next.position);
   if (!crossing || crossing.clearance >= 0 || Math.abs(crossing.position.x) > NET_POST_X) return next;
   // ネットに当たった球の落下
@@ -261,11 +271,11 @@ function moveBall(ball: MatchBall): MatchBall {
   };
 }
 
-// 飛んでいる球の最初の着地点。ネットにかかる球やバウンド後はnull
+// 飛んでいる球の、どのコートでも同じ最初の着地点。ネットにかかる球やバウンド後はnull
 export function predictLanding(ball: MatchBall): Vec3 | null {
   if (ball.bounces > 0) return null;
   for (let i = 0; i < LONGEST_FLIGHT * STEPS_PER_SECOND; i++) {
-    ball = moveBall(ball);
+    ball = moveBall(ball, 'hard');
     if (ball.touchedNet) return null;
     if (ball.bounces > 0) return ball.position;
   }
@@ -310,7 +320,7 @@ export function predictHit(state: MatchState, side: Side): Prediction | null {
   const { position, velocity, reserved } = state.players[side];
   let { ball } = state;
   for (let i = 0; i < LONGEST_PREDICTION * STEPS_PER_SECOND; i++) {
-    const next = moveBall(ball);
+    const next = moveBall(ball, state.surface);
     if (next.touchedNet || next.bounces > 1) return null;
     // 走っていても、すぐに止まれるものとして計算
     const run = Math.min(i / STEPS_PER_SECOND, RUN_ON);
@@ -319,7 +329,7 @@ export function predictHit(state: MatchState, side: Side): Prediction | null {
       const reachable = distanceTo(ball, player) <= REACH;
       // 通り過ぎた球
       if (i === 0 && !reachable) return null;
-      const kind = kindOf(reserved ?? 'topspin', ball);
+      const kind = kindOf(reserved ?? 'topspin', ball, state.surface);
       return { seconds: i / STEPS_PER_SECOND, position: ball.position, kind, reachable };
     }
     ball = next;
@@ -392,11 +402,11 @@ function stepServe(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
 function stepRally(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: Rng): MatchState {
   const { ball } = state;
   if (!ball) return state;
-  const next = moveBall(ball);
+  const next = moveBall(ball, state.surface);
   const receiver = other(ball.hitter);
   const { reserved } = state.players[receiver];
   if (reserved && canHit(ball, next, state.players[receiver], endOf(receiver))) {
-    const kind = kindOf(reserved, ball);
+    const kind = kindOf(reserved, ball, state.surface);
     const type = shotAt(reserved, kind, ball.position.y);
     return launchBall(state, receiver, type, kind, ball.position, inputs[receiver].aim, rng);
   }
@@ -412,7 +422,7 @@ function stepRally(state: MatchState, inputs: [PlayerInput, PlayerInput], rng: R
 function stepPause(state: MatchState): MatchState {
   if (state.phase.name !== 'pause') return state;
   if (state.tick < state.phase.until) {
-    return { ...state, ball: state.ball && moveBall(state.ball) };
+    return { ...state, ball: state.ball && moveBall(state.ball, state.surface) };
   }
   const winner = ([0, 1] as const).find((side) => isMatchWon(state.score, side));
   if (winner !== undefined) return { ...state, phase: { name: 'over', winner } };

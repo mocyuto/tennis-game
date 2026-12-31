@@ -92,6 +92,17 @@ describe('サーバーから届くデータ', () => {
     expect(start).toMatchObject({ state: { score: { tiebreak: true } } });
   });
 
+  it.each([
+    ['clay', 'clay'],
+    ['grass', 'grass'],
+    ['<b>', 'hard'],
+    [undefined, 'hard'],
+  ])('コート %s は %s として受け取る', (surface, expected) => {
+    const state = { ...toSnapshot(createFriendMatch(SKILLS)), surface };
+    const start = parseServerMessage(JSON.stringify({ kind: 'start', look: DEFAULT_LOOK, skills: SKILLS, state }));
+    expect(start).toMatchObject({ state: { surface: expected } });
+  });
+
   it('相手の見た目は選べるものだけを、振り分けは2人分を受け取る', () => {
     const state = toSnapshot(new HostedMatch(SKILLS, seededRng(1)).state);
     const look = { ...DEFAULT_LOOK, clothes: 'tee', wear: 'red', hairColor: '<b>' };
