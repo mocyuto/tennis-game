@@ -88,10 +88,20 @@ describe('音の設定', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('壊れた値は初期値に置き換える', () => {
-    for (const value of [null, 'x', 3, [], {}, { volume: 2, muted: 'yes' }, { volume: null }]) {
-      expect(parseSettings(value)).toEqual(DEFAULT_SETTINGS);
+    for (const channel of ['x', 3, [], {}, { volume: 2, muted: 'yes' }, { volume: null }]) {
+      expect(parseSettings(channel)).toEqual(DEFAULT_SETTINGS);
+      expect(parseSettings({ bgm: channel, se: channel })).toEqual(DEFAULT_SETTINGS);
     }
-    expect(parseSettings({ volume: 0, muted: true })).toEqual({ volume: 0, muted: true });
+    expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings({ bgm: { volume: 0, muted: true }, se: 'x' })).toEqual({
+      bgm: { volume: 0, muted: true },
+      se: DEFAULT_SETTINGS.se,
+    });
+  });
+
+  it('分かれていない以前の値は、BGMとSEの両方に引き継ぐ', () => {
+    const old = { volume: 0.2, muted: true };
+    expect(parseSettings(old)).toEqual({ bgm: old, se: old });
   });
 
   it('保存した値を読み戻す', () => {
@@ -100,8 +110,9 @@ describe('音の設定', () => {
       getItem: (key: string) => items.get(key) ?? null,
       setItem: (key: string, value: string) => items.set(key, value),
     });
-    saveSettings({ volume: 0.3, muted: true });
-    expect(loadSettings()).toEqual({ volume: 0.3, muted: true });
+    const settings = { bgm: { volume: 0.3, muted: true }, se: { volume: 0.9, muted: false } };
+    saveSettings(settings);
+    expect(loadSettings()).toEqual(settings);
     items.forEach((_, key) => items.set(key, '{壊れた値'));
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
