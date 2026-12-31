@@ -12,6 +12,7 @@ type Handlers = {
   onBack: () => void;
   // 保存の成否を返す
   onSkills: (skills: Skills) => boolean;
+  surfacePicker: () => HTMLElement;
 };
 
 const BACK = '<div class="more"><button type="button" class="back">最初の画面へ</button></div>';
@@ -39,6 +40,7 @@ export class Lobby {
         <section>
           <h2>部屋を作る</h2>
           <p>6文字の合言葉が出ます。相手に伝えて、参加を待ちます。スキルは、2人とも${POINTS}ポイントを自由に振れます。タイブレークは、${TIEBREAK_POINTS}ポイント先取の短い試合です。</p>
+          <div class="court-slot"></div>
           <form class="enter create">
             <select aria-label="試合の形式">
               <option value="games">${GAMES_TO_WIN}ゲーム先取</option>
@@ -58,9 +60,10 @@ export class Lobby {
       </div>
       ${BACK}`);
     this.find('.skill-slot').replaceWith(createSkillPanel(FRIEND_LEVEL, skills, this.handlers.onSkills));
+    this.find('.court-slot').replaceWith(this.handlers.surfacePicker());
     this.find('.error').textContent = error;
     this.find('.back').onclick = this.handlers.onBack;
-    const input = this.find<HTMLInputElement>('input');
+    const input = this.find<HTMLInputElement>('.join input');
     input.value = code;
     this.find('.create').onsubmit = (event) => {
       event.preventDefault();
@@ -153,10 +156,11 @@ export class Lobby {
     return this.root.querySelector<T>(selector)!;
   }
 
-  // 接続中の二重送信と、送った後の振り直しの防止
+  // 接続中の二重送信と、送った後の変更の防止
   private lock(pressed: string): void {
     const buttons = this.root.querySelectorAll<HTMLButtonElement>('.enter button, .skills button');
     for (const button of buttons) button.disabled = true;
+    this.find<HTMLFieldSetElement>('.surfaces').disabled = true;
     this.find(pressed).textContent = '接続しています';
     this.find('.notice').hidden = true;
   }

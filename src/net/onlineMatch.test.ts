@@ -3,6 +3,7 @@ import type { MatchState, PlayerInput } from '../core/match';
 import { seededRng } from '../core/rng';
 import type { Side } from '../core/score';
 import { FRIEND_LEVEL, randomSkills, type Skills } from '../core/skills';
+import type { Surface } from '../core/surface';
 import { groundDistance } from '../core/vec';
 import { createCpu } from '../cpu/cpu';
 import { HostedMatch, checkpointOf, createFriendMatch, type Checkpoint, type TimedInput } from './hostedMatch';
@@ -34,8 +35,8 @@ type Client = {
 };
 
 // 片道delayの遅れ (tick) で通信する、2人とサーバーの試合
-function play(delay: (now: number) => number, until: (host: HostedMatch, now: number) => boolean) {
-  const host = new HostedMatch(SKILLS, seededRng(7));
+function play(delay: (now: number) => number, until: (host: HostedMatch, now: number) => boolean, surface?: Surface) {
+  const host = new HostedMatch(SKILLS, seededRng(7), false, undefined, surface);
   const mail: { at: number; open: () => void }[] = [];
   // 順番は入れ替わらない
   const lastAt = [0, 0, 0, 0];
@@ -47,7 +48,7 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
   const clients = ([0, 1] as const).map((side): Client => {
     const send = (timed: TimedInput) => post(side, () => host.receive(side, timed, now));
     return {
-      match: new OnlineMatch(createFriendMatch(SKILLS), send),
+      match: new OnlineMatch(createFriendMatch(SKILLS, false, surface), send),
       read: createCpu(0, LEVEL, seededRng(side + 1)),
       behind: 0,
       clock: side * 5000,
@@ -111,16 +112,17 @@ const uneven = (from: number, to: number, rng = seededRng(3)) => () => from + rn
 describe('通信に遅れがある試合', () => {
   const over = (host: HostedMatch) => host.state.phase.name === 'over';
 
-  it.each([
-    ['なし', steady(0)],
-    ['片道50〜150ミリ秒', uneven(6, 18)],
-    ['片道25ミリ秒と300ミリ秒の交互', switching(3, 36)],
-  ])('遅れ%sで、最後まで同じ結果になる', (_, delay) => {
+  it.each<[string, (now: number) => number, Surface]>([
+    ['なし', steady(0), 'hard'],
+    ['片道50〜150ミリ秒', uneven(6, 18), 'hard'],
+    ['片道50〜150ミリ秒', uneven(6, 18), 'clay'],
+    ['片道25ミリ秒と300ミリ秒の交互', switching(3, 36), 'grass'],
+  ])('遅れ%sで、最後まで同じ結果になる %#', (_, delay, surface) => {
     let ended = 0;
     const { host, clients } = play(delay, (host, now) => {
       if (over(host)) ended ||= now;
       return ended > 0 && now > ended + 60;
-    });
+    }, surface);
     const { score } = host.state;
     expect(clients[0]!.match.official.score).toEqual(score);
     expect(clients[1]!.match.official.score.games).toEqual([score.games[1], score.games[0]]);
@@ -210,6 +212,11 @@ describe('途中からの再開', () => {
       secondServe: false,
       ball: null,
     });
+  });
+
+  it('コートの種類を引き継ぐ', () => {
+    const checkpoint = checkpointOf(createFriendMatch(SKILLS));
+    expect(new HostedMatch(SKILLS, seededRng(1), false, checkpoint, 'clay').state.surface).toBe('clay');
   });
 
   it('決着がついた直後の記録からは、ポイントを増やさずに終わる', () => {

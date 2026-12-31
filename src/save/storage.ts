@@ -1,11 +1,13 @@
 import { NEW_PROGRESS, parseBeaten, parseProgress, type Progress } from '../core/progress';
 import { FRIEND_LEVEL, evenSkills, parseFriendSkills, type Skills } from '../core/skills';
+import { parseSurface, type Surface } from '../core/surface';
 import { DEFAULT_LOOK, openLook, parseLook, type Look } from '../render/look';
 
 const PROGRESS_KEY = 'tennis-game.progress';
 const BEATEN_KEY = 'tennis-game.beaten';
 const FRIEND_SKILLS_KEY = 'tennis-game.friendSkills';
 const LOOK_KEY = 'tennis-game.look';
+const SURFACE_KEY = 'tennis-game.surface';
 
 function load<T>(key: string, parse: (value: unknown) => T | null, fallback: T): T {
   try {
@@ -34,3 +36,5 @@ export const loadFriendSkills = (): Skills =>
 export const saveFriendSkills = (skills: Skills): boolean => save(FRIEND_SKILLS_KEY, skills);
 export const loadLook = (): Look => openLook(load(LOOK_KEY, parseLook, DEFAULT_LOOK), loadBeaten());
 export const saveLook = (look: Look): boolean => save(LOOK_KEY, look);
+export const loadSurface = (): Surface => load(SURFACE_KEY, parseSurface, 'hard');
+export const saveSurface = (surface: Surface): boolean => save(SURFACE_KEY, surface);

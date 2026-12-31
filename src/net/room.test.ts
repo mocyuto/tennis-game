@@ -79,7 +79,7 @@ afterEach(() => {
 
 describe('試合中の再接続', () => {
   it('切れたらすぐに、同じ合い鍵で部屋に戻る', () => {
-    const { calls } = enter({ tiebreak: true });
+    const { calls } = enter({ tiebreak: true, surface: 'clay' });
     const made = new URL(last().url);
     last().receive(ROOM);
     last().receive(START);
@@ -87,6 +87,7 @@ describe('試合中の再接続', () => {
     expect([FakeSocket.all.length, calls.lost, calls.ends]).toEqual([2, 1, []]);
     const back = new URL(last().url);
     expect([made.pathname, back.pathname]).toEqual(['/rooms', '/rooms/QRSTUV']);
+    expect(made.searchParams.get('surface')).toBe('clay');
     expect(back.searchParams.get('key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(back.searchParams.get('key')).toBe(made.searchParams.get('key'));
     last().receive(START);
@@ -210,7 +211,7 @@ describe('相手を待っている間の再接続', () => {
   };
 
   it('何も届かなくても待ち続け、切れたら画面を離れていても同じ部屋に戻る', () => {
-    const { calls } = enter({ tiebreak: false });
+    const { calls } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     vi.advanceTimersByTime(60_000);
     expect(FakeSocket.all.length).toBe(1);
@@ -223,7 +224,7 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('画面に戻ったら、切れたと分からなくてもつなぎ直す', () => {
-    enter({ tiebreak: false });
+    enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     leave();
     expect(FakeSocket.all.length).toBe(1);
@@ -236,7 +237,7 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('試合が始まった後は、画面に戻っても、切れていなければつなぎ直さない', () => {
-    enter({ tiebreak: false });
+    enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     last().receive(START);
     leave();
@@ -245,7 +246,7 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('離れている間に5分以上つながらなくても、戻ったらすぐに試す', () => {
-    const { calls } = enter({ tiebreak: false });
+    const { calls } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     leave();
     last().cut();
@@ -262,7 +263,7 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('一度戻った後にまた切れても、5分間は試し続ける', () => {
-    const { calls } = enter({ tiebreak: false });
+    const { calls } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     last().cut();
     last().receive(ROOM);
@@ -274,13 +275,13 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('やめた後や、部屋が閉じた後は、画面に戻ってもつながない', () => {
-    const { room } = enter({ tiebreak: false });
+    const { room } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     leave();
     room.close();
     comeBack();
     expect(FakeSocket.all.length).toBe(1);
-    const { calls } = enter({ tiebreak: false });
+    const { calls } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     leave();
     last().cut(CLOSE.expired);
@@ -289,7 +290,7 @@ describe('相手を待っている間の再接続', () => {
   });
 
   it('つながらなければ5分で諦める', () => {
-    const { calls } = enter({ tiebreak: false });
+    const { calls } = enter({ tiebreak: false, surface: 'clay' });
     last().receive(ROOM);
     last().cut();
     const from = performance.now();

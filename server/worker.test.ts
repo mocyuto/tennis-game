@@ -117,6 +117,17 @@ describe('部屋', () => {
     expect(starts.map(({ state }) => state.score.tiebreak)).toEqual([tiebreak, tiebreak]);
   });
 
+  it.each([
+    ['', 'hard'],
+    ['&surface=clay', 'clay'],
+    ['&surface=x', 'hard'],
+  ])('部屋を作った人の指定 %s で、2人のコートが %s に決まる', async (format, surface) => {
+    const { host, code } = await createRoom(format);
+    const guest = await connect(`/rooms/${code}?${query(GUEST)}&surface=grass`);
+    expect(await host.next()).toMatchObject({ kind: 'start', state: { surface } });
+    expect(await guest.next()).toMatchObject({ kind: 'start', state: { surface } });
+  });
+
   it('2人の操作を1つの試合に反映し、それぞれから見た状態を送る', async () => {
     const { host, guest } = await playRoom();
     host.socket.send(input({ ...INPUT, shot: 'flatServe' }));
@@ -422,15 +433,15 @@ describe('部屋', () => {
     });
 
     it('サーバーが再起動しても、2人が戻れば再開する', async () => {
-      const { host, guest, code } = await playRoom('&tiebreak=1');
+      const { host, guest, code } = await playRoom('&tiebreak=1&surface=grass');
       await score(code);
       await abortAllDurableObjects();
       expect(await Promise.all([host.closed, guest.closed])).toEqual([1006, 1006]);
       const first = await comeBack(code, 1);
       await until(first, 'wait');
       const second = await comeBack(code, 0);
-      expect(await until(first, 'start')).toMatchObject({ state: { score: { tiebreak: true, points: [1, 0] } } });
-      expect(await until(second, 'start')).toMatchObject({ state: { score: { tiebreak: true, points: [0, 1] } } });
+      expect(await until(first, 'start')).toMatchObject({ state: { surface: 'grass', score: { tiebreak: true, points: [1, 0] } } });
+      expect(await until(second, 'start')).toMatchObject({ state: { surface: 'grass', score: { tiebreak: true, points: [0, 1] } } });
     });
 
     it('合い鍵が違う人は、空いた席に入れない', async () => {
