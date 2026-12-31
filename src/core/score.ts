@@ -29,6 +29,15 @@ export function winPoint(
 export const isMatchWon = ({ tiebreak, points, games }: Score, side: Side): boolean =>
   tiebreak ? isAhead(points, side, TIEBREAK_POINTS) : games[side] >= GAMES_TO_WIN;
 
+// ブレイクポイントかマッチポイント。どちらの選手のものでも該当
+export const isCrucial = (score: Score, server: Side): boolean =>
+  !isMatchWon(score, 0) &&
+  !isMatchWon(score, 1) &&
+  ([0, 1] as const).some((side) => {
+    const next = winPoint(score, side);
+    return next.gameWon && ((!score.tiebreak && side !== server) || isMatchWon(next.score, side));
+  });
+
 const LABELS = ['0', '15', '30', '40'];
 
 export function pointLabel({ tiebreak, points }: Score, side: Side): string {

@@ -3,6 +3,7 @@ import { createCpu } from '../cpu/cpu';
 import { createMatch, step, type MatchState } from '../core/match';
 import { seededRng } from '../core/rng';
 import { bounceCue, hitCue, matchCues, type Cue } from './cues';
+import { NORMAL, STEPS_PER_BAR, TENSE, parseMelody } from './song';
 import { DEFAULT_SETTINGS, loadSettings, parseSettings, saveSettings } from './settings';
 
 const level = (cue: Cue | undefined) => (cue && 'level' in cue ? cue.level : 0);
@@ -13,6 +14,14 @@ const hit = (x: number, z: number, speed: number) =>
 describe('音の強さと位置', () => {
   it('球速が速いほど強い', () => {
     expect(level(hit(0, 11, 40))).toBeGreaterThan(level(hit(0, 11, 20)));
+  });
+
+  it('球速が速いほど威力があり、遠さでは変わらない', () => {
+    const power = (cue: Cue) => (cue.kind === 'hit' ? cue.power : 0);
+    expect(power(hit(0, 11, 40))).toBeGreaterThan(power(hit(0, 11, 20)));
+    expect(power(hit(0, -11, 30))).toBe(power(hit(0, 11, 30)));
+    expect(power(hit(0, 11, 0))).toBeGreaterThan(0);
+    expect(power(hit(0, 11, 90))).toBe(1);
   });
 
   it('遠い側は小さい', () => {
@@ -55,6 +64,23 @@ describe('試合の音', () => {
     expect(expected.net).toBeGreaterThan(0);
     // eventsに入らない、ポイント後に弾む球の分
     expect(actual.bounce).toBeGreaterThan(bounceEvents);
+  });
+});
+
+describe('BGM', () => {
+  it('どの小節の旋律も、ちょうど1小節の長さになる', () => {
+    for (const { melody } of [...NORMAL.bars, ...TENSE.bars]) {
+      const steps = melody.split(' ').reduce((sum, token) => sum + Number(token.split(':')[1]), 0);
+      expect(steps, melody).toBe(STEPS_PER_BAR);
+    }
+  });
+
+  it('音名を音の高さと位置に変える', () => {
+    expect(parseMelody('A4:4 -:2 G#5:10')).toEqual([
+      { step: 0, length: 4, pitch: 69 },
+      { step: 6, length: 10, pitch: 80 },
+    ]);
+    expect(() => parseMelody('H4:4')).toThrow();
   });
 });
 

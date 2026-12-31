@@ -23,7 +23,7 @@ import type { ShotType } from './shots';
 import { NEW_SKILLS, type Skills } from './skills';
 import { plan } from './swing';
 import { length, type Vec3 } from './vec';
-import { NEW_SCORE, isMatchWon, pointLabel, winPoint, type Score, type Side } from './score';
+import { NEW_SCORE, isCrucial, isMatchWon, pointLabel, winPoint, type Score, type Side } from './score';
 
 // ばらつきなし / 上振れで必ずアウト
 const PERFECT: Rng = () => 0;
@@ -63,6 +63,30 @@ describe('得点', () => {
     expect(winPoint(advantage, 1)).toEqual({ score: { ...NEW_SCORE, games: [0, 1] }, gameWon: true });
     const again = winPoint(advantage, 0).score;
     expect([pointLabel(again, 0), pointLabel(again, 1)]).toEqual(['40', '40']);
+  });
+
+  it('ブレイクポイントとマッチポイントを見分ける', () => {
+    const at = (points: [number, number], games: [number, number] = [0, 0], tiebreak = false): Score => ({
+      tiebreak,
+      points,
+      games,
+    });
+    expect(isCrucial(NEW_SCORE, 0)).toBe(false);
+    // 30-40、デュース、レシーブ側のアドバンテージ
+    expect(isCrucial(at([2, 3]), 0)).toBe(true);
+    expect(isCrucial(at([3, 3]), 0)).toBe(false);
+    expect(isCrucial(at([3, 4]), 0)).toBe(true);
+    // サーブ側のゲームポイントは、試合が決まるときだけ
+    expect(isCrucial(at([3, 0]), 0)).toBe(false);
+    expect(isCrucial(at([3, 0], [2, 0]), 0)).toBe(true);
+    expect(isCrucial(at([3, 0], [0, 2]), 0)).toBe(false);
+    for (const server of [0, 1] as const) {
+      expect(isCrucial(at([5, 5], [0, 0], true), server)).toBe(false);
+      expect(isCrucial(at([6, 5], [0, 0], true), server)).toBe(true);
+      expect(isCrucial(at([6, 6], [0, 0], true), server)).toBe(false);
+      // 決着後
+      expect(isCrucial(at([7, 5], [0, 0], true), server)).toBe(false);
+    }
   });
 
   it('タイブレークは7ポイント先取で、2点差がつくまで続く', () => {

@@ -13,6 +13,7 @@ import {
   type Practice,
 } from './core/practice';
 import { addBeaten, addPractice, addResult } from './core/progress';
+import { isCrucial } from './core/score';
 import type { ShotType } from './core/shots';
 import { randomSkills } from './core/skills';
 import { createCpu } from './cpu/cpu';
@@ -120,6 +121,7 @@ function show(next: typeof mode): void {
   const playing = next === 'match' || next === 'practice';
   mode = next;
   sound.hush();
+  if (!playing) sound.setTense(false);
   controls.takeSlot();
   controls.resetHold();
   menu.hide();
@@ -413,6 +415,8 @@ function updateGame(seconds: number): void {
     scene.setTarget(practice.target, SHOT_COLORS[practice.stage.shot]);
   } else {
     // 得点は、決まるまで先に見せない
+    const { score, server } = online?.official ?? shown;
+    sound.setTense(isCrucial(score, server));
     hud.render(online ? { ...online.official, players: shown.players } : shown);
   }
 }
