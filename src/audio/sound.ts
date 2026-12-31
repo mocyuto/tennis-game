@@ -1,21 +1,22 @@
 import type { Cue } from './cues';
+import { Music } from './music';
 import { loadSettings, saveSettings, type SoundSettings } from './settings';
 import { Synth } from './synth';
 
-type Output = { context: AudioContext; volume: GainNode; synth: Synth };
+type Output = { context: AudioContext; volume: GainNode; synth: Synth; music: Music };
 
 function openOutput(): Output | null {
   try {
     const context = new AudioContext();
     const volume = context.createGain();
     volume.connect(context.destination);
-    return { context, volume, synth: new Synth(context, volume) };
+    return { context, volume, synth: new Synth(context, volume), music: new Music(context, volume) };
   } catch {
     return null;
   }
 }
 
-// 効果音の再生。最初の操作まで、タブが隠れている間、消音中は無音
+// 効果音とBGMの再生。最初の操作まで、タブが隠れている間、消音中は無音
 export class Sound {
   private current = loadSettings();
   private output: Output | null = null;
@@ -48,6 +49,12 @@ export class Sound {
   play(cue: Cue): void {
     if (document.hidden || this.current.muted || this.output?.context.state !== 'running') return;
     this.output.synth.play(cue);
+    if (cue.kind === 'result') this.output.music.duck(2);
+  }
+
+  // ブレイクポイントとマッチポイントでの、速いBGMへの切り替え
+  setTense(tense: boolean): void {
+    this.output?.music.setTense(tense);
   }
 
   hush(): void {
