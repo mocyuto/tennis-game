@@ -28,7 +28,7 @@ export function createSoundPanel(sound: Sound): HTMLElement {
     show();
   });
   // 決めた音量の試し鳴らし
-  slider.addEventListener('change', () => sound.play({ kind: 'hit', type: 'topspin', level: 0.7, pan: 0 }));
+  slider.addEventListener('change', () => sound.play({ kind: 'hit', type: 'topspin', power: 0.6, level: 0.7, pan: 0 }));
   show();
   return root;
 }

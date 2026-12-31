@@ -7,7 +7,8 @@ import { length, type Vec3 } from '../core/vec';
 type Sounding = { level: number; pan: number };
 
 export type Cue =
-  | ({ kind: 'hit'; type: ShotType } & Sounding)
+  // powerは威力 (0より大きく1以下) で、音色に使用。遠さでは変わらない値
+  | ({ kind: 'hit'; type: ShotType; power: number } & Sounding)
   | ({ kind: 'bounce' } & Sounding)
   | ({ kind: 'net' } & Sounding)
   | { kind: 'applause'; game: boolean }
@@ -16,6 +17,9 @@ export type Cue =
 
 const SLOWEST_HIT = 8;
 const FASTEST_HIT = 50;
+// 音色が最も軽くなる球速と、最も派手になる球速
+const SOFT_HIT = 14;
+const HARD_HIT = 42;
 const FASTEST_FALL = 9;
 // 転がる球の細かい接地を無音にする境目
 const QUIETEST_FALL = 0.8;
@@ -33,8 +37,10 @@ function place(strength: number, { x, z }: Vec3): Sounding {
 }
 
 export function hitCue(type: ShotType, position: Vec3, velocity: Vec3): Cue {
-  const speed = clamp((length(velocity) - SLOWEST_HIT) / (FASTEST_HIT - SLOWEST_HIT), 0, 1);
-  return { kind: 'hit', type, ...place(0.35 + 0.65 * speed, position) };
+  const speed = length(velocity);
+  const strength = 0.35 + 0.65 * clamp((speed - SLOWEST_HIT) / (FASTEST_HIT - SLOWEST_HIT), 0, 1);
+  const power = clamp((speed - SOFT_HIT) / (HARD_HIT - SOFT_HIT), 0.05, 1);
+  return { kind: 'hit', type, power, ...place(strength, position) };
 }
 
 export function bounceCue(position: Vec3, fallSpeed: number): Cue[] {

@@ -16,6 +16,14 @@ describe('音の強さと位置', () => {
     expect(level(hit(0, 11, 40))).toBeGreaterThan(level(hit(0, 11, 20)));
   });
 
+  it('球速が速いほど威力があり、遠さでは変わらない', () => {
+    const power = (cue: Cue) => (cue.kind === 'hit' ? cue.power : 0);
+    expect(power(hit(0, 11, 40))).toBeGreaterThan(power(hit(0, 11, 20)));
+    expect(power(hit(0, -11, 30))).toBe(power(hit(0, 11, 30)));
+    expect(power(hit(0, 11, 0))).toBeGreaterThan(0);
+    expect(power(hit(0, 11, 90))).toBe(1);
+  });
+
   it('遠い側は小さい', () => {
     expect(level(hit(0, -11, 30))).toBeLessThan(level(hit(0, 11, 30)) * 0.6);
   });
