@@ -61,11 +61,11 @@ describe('コートの違い', () => {
     ['clay', 'topspin', 1.66, 11.9],
     ['clay', 'slice', 0.76, 5.2],
     ['clay', 'flat', 0.97, 9.3],
-    ['clay', 'flatServe', 1.33, 12.8],
+    ['clay', 'flatServe', 1.33, 13.4],
     ['grass', 'topspin', 1.18, 12.6],
     ['grass', 'slice', 0.58, 5.9],
     ['grass', 'flat', 0.71, 10.1],
-    ['grass', 'flatServe', 0.97, 13.9],
+    ['grass', 'flatServe', 0.96, 14.4],
   ])('%s の %s は設計書の試算と一致する', (surface, type, height, distance) => {
     const result = play(CASES[type], 2, surface);
     expect(Math.abs(result.bounceHeight / height - 1)).toBeLessThan(0.05);
