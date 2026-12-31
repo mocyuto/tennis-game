@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toon, type Size } from './shapes';
+import { instances, type Block } from './shapes';
 
 // 選手が走れる範囲より外側の壁の位置
 const WALL_X = 11;
@@ -23,20 +23,7 @@ const SHIRTS = ['#a3626a', '#5b7fae', '#64907a', '#4f8c96', '#8474a8', '#a6afba'
 const SKINS = ['#cda58a', '#b98d70', '#95684c', '#6b4836'];
 const HAIRS = ['#2b2730', '#5a3d2c', '#94784f', '#84473a', '#8a92a0'];
 
-type Block = { size: Size; at: Size; color: string };
-
 const pick = (colors: string[]) => colors[Math.floor(Math.random() * colors.length)]!;
-
-function instances(geometry: THREE.BufferGeometry, blocks: Block[]): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geometry, toon('#ffffff'), blocks.length);
-  const matrix = new THREE.Matrix4();
-  const color = new THREE.Color();
-  blocks.forEach(({ size, at, color: name }, i) => {
-    mesh.setMatrixAt(i, matrix.makeScale(...size).setPosition(...at));
-    mesh.setColorAt(i, color.set(name));
-  });
-  return mesh;
-}
 
 // 1辺分の観客席。壁が z = 0、客席が z < 0。上の段ほど長い、角まで続く形
 function createStand(halfWidth: number): THREE.Group {
