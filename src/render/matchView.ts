@@ -13,7 +13,7 @@ import {
 import { runRatio, type Point } from '../core/player';
 import { other, type Side } from '../core/score';
 import { lerp, type Vec3 } from '../core/vec';
-import { TOUCH } from '../input/device';
+import { TOUCH, isUpright } from '../input/device';
 import { Character, type Motion, type Relative, type Stroke } from './character';
 import type { Look } from './look';
 import type { CourtScene } from './scene';
@@ -29,8 +29,13 @@ const STROKE_SECONDS = 0.7;
 // サーブの球が左手を離れてから、打つまでの秒数
 const TOSS_SECONDS = 0.42;
 const GRAVITY = 9.81;
-// 選手の左右の動きをカメラが追う割合。指での操作では、右下の球種に隠れない値
-const FOLLOW = TOUCH ? 0.7 : 0.45;
+// カメラの高さ、選手から後ろへの距離、見下ろす点までの奥行き (m) と、選手の左右の動きを追う割合
+const VIEW = {
+  // 指での操作では、右下の球種に選手が隠れない割合
+  wide: { height: 7.2, back: 11, ahead: 21, follow: TOUCH ? 0.7 : 0.45 },
+  // 縦長の画面にコートの幅が収まる、高く離れた位置
+  upright: { height: 17, back: 19, ahead: 27, follow: 0.45 },
+};
 
 // 体の正面とみなし、打つ側を変えない幅 (m)
 const CENTER = 0.2;
@@ -326,8 +331,9 @@ export class MatchView {
     // 前に出ているときも、背後の落下予測点が映る位置まで後退
     const landing = this.landing.visible ? Math.min(this.landing.position.z - 1.5, 12) : 0;
     const depth = Math.max(this.focus.z, 9, landing);
-    const position = new THREE.Vector3(this.focus.x * FOLLOW, 7.2, depth + 11);
+    const { height, back, ahead, follow } = isUpright() ? VIEW.upright : VIEW.wide;
+    const position = new THREE.Vector3(this.focus.x * follow, height, depth + back);
     camera.position.lerp(position, 1 - Math.exp(-seconds * 4));
-    camera.lookAt(camera.position.x * 0.6, 0.4, camera.position.z - 21);
+    camera.lookAt(camera.position.x * 0.6, 0.4, camera.position.z - ahead);
   }
 }

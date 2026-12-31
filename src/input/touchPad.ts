@@ -12,7 +12,7 @@ type Touch = { id: number; x: number; y: number };
 const sourceOf = ({ id }: Touch) => `touch${id}`;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
-// 試合と練習での指での操作。画面の左半分がスティック、右半分が球種
+// 試合と練習での指での操作。右下の球種と、それ以外の左半分のスティック
 export class TouchPad {
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;
@@ -25,10 +25,7 @@ export class TouchPad {
     // 画面上の位置にある球種
     private readonly slotAt: (x: number, y: number) => Slot | null,
   ) {
-    root.innerHTML = `
-      <div class="stick"><i></i></div>
-      <p class="turn">画面を横向きにしてください</p>
-    `;
+    root.innerHTML = '<div class="stick"><i></i></div>';
     this.base = root.querySelector('.stick')!;
     this.knob = root.querySelector('i')!;
     root.addEventListener('pointerdown', (event) => this.press(event));
@@ -54,7 +51,9 @@ export class TouchPad {
 
   private press({ pointerId: id, clientX: x, clientY: y }: PointerEvent): void {
     this.root.setPointerCapture(id);
-    if (x < window.innerWidth / 2) {
+    const slot = this.slotAt(x, y);
+    if (slot === null) {
+      if (x >= window.innerWidth / 2) return;
       // 移動中に触れた別の指は無視
       if (this.stick && this.root.hasPointerCapture(this.stick.id)) return;
       this.stick = { id, x, y };
@@ -62,8 +61,6 @@ export class TouchPad {
       this.base.style.top = `${y}px`;
       return;
     }
-    const slot = this.slotAt(x, y);
-    if (slot === null) return;
     if (this.shot) this.controls.release(sourceOf(this.shot));
     this.shot = { id, x, y };
     this.controls.choose(slot, sourceOf(this.shot));

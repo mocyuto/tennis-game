@@ -1110,17 +1110,6 @@ kbd {
   background: rgb(255 255 255 / 75%);
 }
 
-#pad .turn {
-  position: absolute;
-  inset: 0;
-  display: none;
-  place-content: center;
-  margin: 0;
-  background: #0c1826;
-  font-size: 20px;
-  font-weight: bold;
-}
-
 .touch #hud .score {
   font-size: 14px;
 }
@@ -1232,15 +1221,84 @@ kbd {
 }
 
 @media (orientation: portrait) {
-  #pad .turn {
-    display: grid;
+  /* 「やめる」と消音の位置。得点表か練習の成績の下 */
+  .touch {
+    --under: calc(var(--top) + 66px);
   }
 
-  .touch #hud .score,
-  .touch #hud .practice,
-  .touch #hud .shots,
-  .touch #hud .message {
-    display: none;
+  .touch:has(#hud .practice:not([hidden])),
+  .touch:has(#hud .score:not([hidden]) caption:not([hidden])) {
+    --under: calc(var(--top) + 100px);
+  }
+
+  /* 相手が映らない、右端での縦並び */
+  .touch #hud .quit {
+    top: var(--under);
+  }
+
+  .touch #hud:not([hidden]) ~ #sound {
+    top: calc(var(--under) + 46px);
+    right: var(--right);
+  }
+
+  /* 幅320pxでも1行に収まる、体力の棒の長さ */
+  .touch #hud .stamina span {
+    width: clamp(24px, calc(100vw - 290px), 56px);
+  }
+
+  .touch #hud .score th {
+    white-space: nowrap;
+  }
+
+  .touch #hud .practice {
+    right: var(--right);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    width: auto;
+    font-size: clamp(11px, 3.4vw, 12px);
+    white-space: nowrap;
+  }
+
+  .touch #hud .practice h1 {
+    font-size: clamp(13px, 4vw, 16px);
+  }
+
+  .touch #hud .practice .marks {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin: 3px 0;
+  }
+
+  /* 項目名の下に数値を置いた、3項目の横並び */
+  .touch #hud .practice dl {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    grid-template: auto auto / repeat(3, auto);
+    grid-auto-flow: column;
+    row-gap: 0;
+  }
+
+  /* 相手にも自分にも重ならない、ネットのすぐ手前 */
+  .touch #hud .message,
+  .touch #hud .score:has(caption:not([hidden])) ~ .message {
+    top: 49%;
+    padding: 0 16px;
+    font-size: 20px;
+    text-wrap: balance;
+  }
+
+  /* 左下のスティックを避けた幅 */
+  .touch #hud .shots {
+    grid-template-columns: repeat(6, clamp(24px, calc((100vw - 186px) / 6), 40px));
+  }
+
+  .touch #hud .shots li {
+    font-size: clamp(11px, 3.4vw, 13px);
+  }
+
+  #pad .stick {
+    left: calc(var(--left) + 56px);
   }
 
   .touch #dressing {

@@ -18,7 +18,7 @@ import { randomSkills } from './core/skills';
 import { createCpu } from './cpu/cpu';
 import { Dressing } from './dressing';
 import { Controls } from './input/controls';
-import { TOUCH, isUpright } from './input/device';
+import { TOUCH } from './input/device';
 import { TouchPad } from './input/touchPad';
 import { MenuHero } from './menuHero';
 import { OnlineMatch } from './net/onlineMatch';
@@ -389,8 +389,7 @@ function updateAim(state: MatchState): void {
 }
 
 function updateGame(seconds: number): void {
-  // 試合と練習は横向きのみ。友だちとの対戦は、相手がいるため止めない
-  if (!game || suspended || (isUpright() && !online)) return;
+  if (!game || suspended) return;
   updateAim(game.state);
   game.behind += seconds * STEPS_PER_SECOND * (online?.rate ?? 1);
   for (; game.behind >= 1; game.behind--) {
