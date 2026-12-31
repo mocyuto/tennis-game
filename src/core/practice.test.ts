@@ -16,6 +16,7 @@ import { addPractice } from './progress';
 import { seededRng, type Rng } from './rng';
 import { SHOT_TYPES, type ShotType } from './shots';
 import { NEW_SKILLS, isUnlocked, shotStage } from './skills';
+import { SURFACES, type Surface } from './surface';
 
 const PERFECT: Rng = () => 0;
 // 成功率を調べるときの練習の回数
@@ -35,8 +36,8 @@ function player(stage: Stage, shot = stage.shot, hold = 0.7, x = 0) {
   };
 }
 
-function run(stage: Stage, input: (practice: Practice) => PlayerInput, rng: Rng, skills = NEW_SKILLS) {
-  let practice = createPractice(stage, skills);
+function run(stage: Stage, input: (practice: Practice) => PlayerInput, rng: Rng, surface: Surface = 'hard') {
+  let practice = createPractice(stage, NEW_SKILLS, surface);
   const judged: Judged[] = [];
   for (let i = 0; i < 120 * 120 && practice.phase.name !== 'over'; i++) {
     practice = stepPractice(practice, input(practice), rng);
@@ -51,8 +52,9 @@ describe('練習', () => {
     expect(STAGES.map(({ shot }) => shot)).toEqual(SHOT_TYPES);
   });
 
-  it.each(SHOT_TYPES)('%s は、覚えていなくても狙いどおりに打てばすべて成功する', (shot) => {
-    const { practice, judged } = run(stageOf(shot), player(stageOf(shot), shot, 0.6), PERFECT);
+  const everywhere = SURFACES.flatMap((surface) => SHOT_TYPES.map((shot) => [surface, shot] as const));
+  it.each(everywhere)('%s の %s は、覚えていなくても狙いどおりに打てばすべて成功する', (surface, shot) => {
+    const { practice, judged } = run(stageOf(shot), player(stageOf(shot), shot, 0.6), PERFECT, surface);
     expect(judged).toEqual(Array(BALLS).fill({ verdict: 'success', shot, points: 2 }));
     expect(practice.points).toEqual({ [shot]: BALLS * 2 });
     expect(isCleared(practice)).toBe(true);

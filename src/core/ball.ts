@@ -1,6 +1,7 @@
 import { netHeightAt } from './court';
 import { SHOTS, type ShotType } from './shots';
 import { atStage } from './skills';
+import { SURFACE_BOUNCE, type Surface } from './surface';
 import { add, cross, groundDistance, length, lerp, scale, type Vec3 } from './vec';
 
 export const STEPS_PER_SECOND = 120;
@@ -61,10 +62,10 @@ function acceleration(velocity: Vec3, spin: Vec3): Vec3 {
   return add(add(gravity, drag), scale(direction, AIR_FACTOR * lift * speed ** 2));
 }
 
-function bounce(ball: Ball, position: Vec3): Ball {
+function bounce(ball: Ball, position: Vec3, surface: Surface): Ball {
   const { vertical, forward, sideways } = SHOTS[ball.type].bounce;
-  const up = atStage(vertical, ball.power);
-  const ahead = atStage(forward, ball.power);
+  const up = atStage(vertical, ball.power) * SURFACE_BOUNCE[surface].vertical;
+  const ahead = atStage(forward, ball.power) * SURFACE_BOUNCE[surface].forward;
   const v = ball.velocity;
   // 横への跳ねは最初のバウンドのみ
   const side = scale(cross(heading(v), UP), ball.bounces === 0 ? sideways : 0);
@@ -77,7 +78,7 @@ function bounce(ball: Ball, position: Vec3): Ball {
   };
 }
 
-export function stepBall(ball: Ball): Ball {
+export function stepBall(ball: Ball, surface: Surface): Ball {
   const velocity = add(ball.velocity, scale(acceleration(ball.velocity, ball.spin), DT));
   const position = add(ball.position, scale(velocity, DT));
   const moved = { ...ball, position, velocity };
@@ -86,7 +87,7 @@ export function stepBall(ball: Ball): Ball {
   // 接地点の補間
   const fall = ball.position.y - position.y;
   const t = fall === 0 ? 1 : Math.max(0, (ball.position.y - BALL_RADIUS) / fall);
-  return bounce(moved, { ...lerp(ball.position, position, t), y: BALL_RADIUS });
+  return bounce(moved, { ...lerp(ball.position, position, t), y: BALL_RADIUS }, surface);
 }
 
 // ネットの面を通過した瞬間の位置と、ネット上端との隙間。通過していなければnull
@@ -96,25 +97,25 @@ export function crossNet(from: Vec3, to: Vec3): { position: Vec3; clearance: num
   return { position, clearance: position.y - BALL_RADIUS - netHeightAt(position.x) };
 }
 
-// 最初の着地点とネットの隙間だけの計算
+// 最初の着地点とネットの隙間だけの計算。どのコートでも同じ結果
 export function findLanding(launch: Launch): { position: Vec3; netClearance: number | null } {
   let ball: Ball = { ...launch, bounces: 0 };
   let netClearance: number | null = null;
   while (ball.bounces === 0) {
-    const next = stepBall(ball);
+    const next = stepBall(ball, 'hard');
     netClearance ??= crossNet(ball.position, next.position)?.clearance ?? null;
     ball = next;
   }
   return { position: ball.position, netClearance };
 }
 
-export function simulateFlight(launch: Launch, maxBounces: number, maxSeconds = 10): Flight {
+export function simulateFlight(launch: Launch, maxBounces: number, surface: Surface, maxSeconds = 10): Flight {
   let ball: Ball = { ...launch, bounces: 0 };
   const flight: Flight = { points: [ball.position], bounces: [], netClearance: null };
 
   for (let step = 1; step <= maxSeconds * STEPS_PER_SECOND; step++) {
     const from = ball.position;
-    const next = stepBall(ball);
+    const next = stepBall(ball, surface);
     const to = next.position;
     flight.points.push(to);
 

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { STEPS_PER_SECOND } from '../src/core/ball';
 import type { Side } from '../src/core/score';
+import { parseSurface, type Surface } from '../src/core/surface';
 import { HostedMatch, checkpointOf } from '../src/net/hostedMatch';
 import {
   CLOSE,
@@ -32,7 +33,8 @@ type Entry = { key: string | null; skills: string; look: Look; returns: number }
 // 切断やサーバーの再起動の後も、続きから始めるための保存内容。試合が終われば消去。
 // checkpointは、2人がそろって始めるまでnull。
 // サーバーの更新をまたぐため、skillsとcheckpointはJSONのまま残し、使うときに検査
-type Saved = { entries: Entry[]; tiebreak: boolean; checkpoint: string | null; endsAt: number };
+// surfaceは、コートを選べるようになる前に作った部屋ではなし
+type Saved = { entries: Entry[]; tiebreak: boolean; surface?: Surface; checkpoint: string | null; endsAt: number };
 const NOBODY: Saved = { entries: [], tiebreak: false, checkpoint: null, endsAt: 0 };
 
 const KEY = /^[0-9a-f-]{36}$/;
@@ -114,7 +116,8 @@ export class Room extends DurableObject<Env> {
       const look = parseLook(Object.fromEntries(searchParams)) ?? DEFAULT_LOOK;
       const entry: Entry = { key, skills: searchParams.get('skills') ?? '', look, returns: 0 };
       const tiebreak = side === 0 ? searchParams.get('tiebreak') === '1' : saved.tiebreak;
-      this.save({ ...saved, entries: [...saved.entries, entry], tiebreak, endsAt: Date.now() + MATCH_MS });
+      const surface = side === 0 ? parseSurface(searchParams.get('surface')) : saved.surface;
+      this.save({ ...saved, entries: [...saved.entries, entry], tiebreak, surface, endsAt: Date.now() + MATCH_MS });
       await this.ctx.storage.setAlarm(Date.now() + WAIT_MS);
     } else if (saved.checkpoint !== null) {
       const count = (entry: Entry, i: number) => (i === side ? { ...entry, returns: entry.returns + 1 } : entry);
@@ -176,13 +179,13 @@ export class Room extends DurableObject<Env> {
 
   // 試合の開始か、最後に保存したポイントからの再開
   private async start(): Promise<void> {
-    const { entries, tiebreak, checkpoint, endsAt } = this.saved;
+    const { entries, tiebreak, surface, checkpoint, endsAt } = this.saved;
     const [host, guest] = entries.map(({ skills }) => parseSentSkills(skills));
     const from = checkpoint === null ? undefined : parseCheckpoint(checkpoint);
     // 更新で形が変わり、保存した内容から続けられない部屋
     if (!host || !guest || from === null) return this.end(CLOSE.invalid);
 
-    const match = new HostedMatch([host, guest], Math.random, tiebreak, from);
+    const match = new HostedMatch([host, guest], Math.random, tiebreak, from, surface);
     this.match = match;
     this.startedAt = Date.now();
     this.sendEach((side) => {

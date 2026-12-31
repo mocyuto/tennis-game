@@ -4,6 +4,7 @@ import { BALLS, GOAL, type Judged, type Practice, type Verdict } from '../core/p
 import { TIEBREAK_POINTS, pointLabel, type Side } from '../core/score';
 import type { ShotType } from '../core/shots';
 import { isUnlocked, type Skills } from '../core/skills';
+import type { Surface } from '../core/surface';
 import { length } from '../core/vec';
 import type { Slot } from '../input/controls';
 import { SHOT_COLORS, staminaColor } from '../render/style';
@@ -162,8 +163,8 @@ export class Hud {
   }
 
   // 自分が打った球の速さとバウンド
-  showShot({ type, power, position, velocity, spin }: ShotEvent): void {
-    const flight = simulateFlight({ type, power, position, velocity, spin }, 2);
+  showShot({ type, power, position, velocity, spin }: ShotEvent, surface: Surface): void {
+    const flight = simulateFlight({ type, power, position, velocity, spin }, 2, surface);
     const { bounceHeight, bounceDistance } = summarizeFlight(flight);
     const crosses = flight.netClearance !== null && flight.netClearance >= 0;
     this.find('[data-shot=speed]').textContent = `${(length(velocity) * 3.6).toFixed(0)} km/h`;
