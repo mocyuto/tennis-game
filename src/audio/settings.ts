@@ -1,15 +1,24 @@
-export type SoundSettings = { volume: number; muted: boolean };
+export type Channel = 'bgm' | 'se';
+export type ChannelSettings = { volume: number; muted: boolean };
+export type SoundSettings = Record<Channel, ChannelSettings>;
 
 const KEY = 'tennis-game.sound';
-export const DEFAULT_SETTINGS: SoundSettings = { volume: 0.7, muted: false };
+const DEFAULT_CHANNEL: ChannelSettings = { volume: 0.7, muted: false };
+export const DEFAULT_SETTINGS: SoundSettings = { bgm: DEFAULT_CHANNEL, se: DEFAULT_CHANNEL };
 
-export function parseSettings(value: unknown): SoundSettings {
+function parseChannel(value: unknown): ChannelSettings {
   const { volume, muted } = (value ?? {}) as Record<string, unknown>;
   const valid = typeof volume === 'number' && volume >= 0 && volume <= 1;
   return {
-    volume: valid ? volume : DEFAULT_SETTINGS.volume,
-    muted: typeof muted === 'boolean' ? muted : DEFAULT_SETTINGS.muted,
+    volume: valid ? volume : DEFAULT_CHANNEL.volume,
+    muted: typeof muted === 'boolean' ? muted : DEFAULT_CHANNEL.muted,
   };
+}
+
+// BGMとSEに分かれていない以前の形式は、両方に同じ値を適用
+export function parseSettings(value: unknown): SoundSettings {
+  const { bgm, se } = (value ?? {}) as Record<string, unknown>;
+  return { bgm: parseChannel(bgm ?? value), se: parseChannel(se ?? value) };
 }
 
 export function loadSettings(): SoundSettings {

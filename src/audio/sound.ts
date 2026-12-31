@@ -1,16 +1,17 @@
 import type { Cue } from './cues';
 import { Music } from './music';
-import { loadSettings, saveSettings, type SoundSettings } from './settings';
+import { loadSettings, saveSettings, type Channel, type ChannelSettings, type SoundSettings } from './settings';
 import { Synth } from './synth';
 
-type Output = { context: AudioContext; volume: GainNode; synth: Synth; music: Music };
+type Output = { context: AudioContext; volumes: Record<Channel, GainNode>; synth: Synth; music: Music };
 
 function openOutput(): Output | null {
   try {
     const context = new AudioContext();
-    const volume = context.createGain();
-    volume.connect(context.destination);
-    return { context, volume, synth: new Synth(context, volume), music: new Music(context, volume) };
+    const volumes = { bgm: context.createGain(), se: context.createGain() };
+    volumes.bgm.connect(context.destination);
+    volumes.se.connect(context.destination);
+    return { context, volumes, synth: new Synth(context, volumes.se), music: new Music(context, volumes.bgm) };
   } catch {
     return null;
   }
@@ -40,14 +41,15 @@ export class Sound {
     return this.current;
   }
 
-  change(settings: Partial<SoundSettings>): void {
-    this.current = { ...this.current, ...settings };
+  change(channel: Channel, settings: Partial<ChannelSettings>): void {
+    this.current = { ...this.current, [channel]: { ...this.current[channel], ...settings } };
     saveSettings(this.current);
-    this.applyVolume();
+    this.applyVolume(channel);
   }
 
   play(cue: Cue): void {
-    if (document.hidden || this.current.muted || this.output?.context.state !== 'running') return;
+    const { volume, muted } = this.current.se;
+    if (document.hidden || muted || volume === 0 || this.output?.context.state !== 'running') return;
     this.output.synth.play(cue);
     if (cue.kind === 'result') this.output.music.duck(2);
   }
@@ -64,7 +66,8 @@ export class Sound {
   private async wake(): Promise<void> {
     if (!this.output) {
       this.output = openOutput();
-      this.applyVolume(true);
+      this.applyVolume('bgm', true);
+      this.applyVolume('se', true);
     }
     await this.sync();
   }
@@ -78,12 +81,12 @@ export class Sound {
     }
   }
 
-  private applyVolume(immediate = false): void {
+  private applyVolume(channel: Channel, immediate = false): void {
     if (!this.output) return;
-    const { volume, muted } = this.current;
-    const { context, volume: node } = this.output;
+    const { volume, muted } = this.current[channel];
+    const { context, volumes } = this.output;
     // 聞こえ方に合わせた2乗の変化
     const level = muted ? 0 : volume ** 2;
-    node.gain.setTargetAtTime(level, context.currentTime, immediate ? 0 : 0.015);
+    volumes[channel].gain.setTargetAtTime(level, context.currentTime, immediate ? 0 : 0.015);
   }
 }

@@ -74,7 +74,7 @@ const shotGrowth = ({ before, progress }: Result, { points }: Practice): string 
     })
     .join('');
 
-// 開始画面、CPU戦の相手選び、練習の一覧、結果画面
+// 開始画面、CPU戦の相手選び、練習の一覧、設定、結果画面
 export class Menu {
   constructor(
     private readonly root: HTMLElement,
@@ -83,6 +83,7 @@ export class Menu {
     private readonly onPractice: (shot: ShotType) => void,
     private readonly onStages: () => void,
     private readonly onDress: () => void,
+    private readonly onSettings: () => void,
     private readonly onBack: () => void,
     private readonly onSkills: (progress: Progress) => boolean,
     // 対戦できない環境ではnull
@@ -111,10 +112,12 @@ export class Menu {
       </div>
       <div class="more">
         <button type="button" class="dress">キャラクター</button>
+        <button type="button" class="settings">設定</button>
       </div>
     `);
     this.root.querySelector('.cpu')!.addEventListener('click', this.onCpu);
     this.root.querySelector('.dress')!.addEventListener('click', this.onDress);
+    this.root.querySelector('.settings')!.addEventListener('click', this.onSettings);
     if (this.onFriend) this.root.querySelector('.friend')!.addEventListener('click', this.onFriend);
   }
 
@@ -154,6 +157,15 @@ export class Menu {
       </div>
       <div class="more"><button type="button" class="back">最初の画面へ</button></div>
     `, progress);
+  }
+
+  showSettings(...panels: HTMLElement[]): void {
+    this.open(`
+      <h1>設定</h1>
+      <div class="panels"></div>
+      <div class="more"><button type="button" class="back">最初の画面へ</button></div>
+    `);
+    this.root.querySelector('.panels')!.append(...panels);
   }
 
   showPracticeResult(result: Result, practice: Practice, cleared: boolean): void {

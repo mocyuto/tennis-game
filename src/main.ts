@@ -62,6 +62,7 @@ const menu = new Menu(
   startPractice,
   showStages,
   showDressing,
+  showSettings,
   showMenu,
   (next) => {
     progress = next;
@@ -105,7 +106,7 @@ let online: OnlineMatch | null = null;
 let suspended = false;
 let room: Room | null = null;
 let aimX = 0;
-// 画面の深さ。0が最初の画面、1がモードごとの画面とキャラクター、2が対戦待ち、試合、練習、結果
+// 画面の深さ。0が最初の画面、1がモードごとの画面とキャラクターと設定、2が対戦待ち、試合、練習、結果
 let depth = 0;
 // 深さ2から戻る先
 let page: () => void = showCpu;
@@ -174,6 +175,13 @@ function showStages(): void {
 function showDressing(): void {
   moveTo(1);
   show('dressing');
+}
+
+function showSettings(): void {
+  moveTo(1);
+  openMenu();
+  menu.showSettings(createSoundPanel(sound));
+  hero.show(dressing.look, 'still');
 }
 
 function showLobby(error = '', code = ''): void {
@@ -434,7 +442,6 @@ window.addEventListener('popstate', ({ state }) => {
 // 再読み込みの前に残った履歴の巻き戻し
 if (history.state?.depth) history.go(-history.state.depth);
 
-document.body.append(createSoundPanel(sound));
 showMenu();
 prefetchModels();
 scene.start((seconds) => {

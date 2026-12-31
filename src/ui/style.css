@@ -283,7 +283,7 @@ kbd {
   inset: 0;
   display: grid;
   overflow-y: auto;
-  padding: 28px max(var(--right), min(4vw, 56px)) 72px max(var(--left), min(4vw, 56px));
+  padding: 28px max(var(--right), min(4vw, 56px)) max(var(--bottom), 28px) max(var(--left), min(4vw, 56px));
   background: linear-gradient(rgb(98 205 255 / 60%), rgb(98 205 255 / 0%) 27%);
   color: var(--ink);
   font-family: 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', Meiryo, sans-serif;
@@ -537,6 +537,47 @@ kbd {
 }
 
 #menu .skills button {
+  padding: 4px 8px;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--edge);
+}
+
+/* 設定画面の、BGMとSEの音量 */
+#menu .sound ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#menu .sound li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 6px 10px 12px;
+  border-radius: 14px;
+  background: var(--row);
+}
+
+#menu .sound small {
+  color: var(--muted);
+}
+
+#menu .sound input {
+  grid-column: 1 / -1;
+  width: calc(100% - 6px);
+  margin: 0;
+  accent-color: #ffab1f;
+}
+
+#menu .sound .muted input {
+  opacity: 0.45;
+}
+
+#menu .sound button {
+  width: 100px;
   padding: 4px 8px;
   border-radius: 12px;
   box-shadow: 0 3px 0 var(--edge);
@@ -998,82 +1039,6 @@ kbd {
   color: #ff9d9d;
 }
 
-#sound {
-  position: fixed;
-  right: var(--right);
-  bottom: var(--bottom);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 6px;
-  background: rgb(9 18 29 / 88%);
-}
-
-#sound button {
-  padding: 4px 8px;
-  border: 1px solid #3d5876;
-  border-radius: 4px;
-  background: #1b3049;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-#sound button:hover {
-  background: #2a4563;
-}
-
-#sound input {
-  width: 80px;
-  accent-color: #e6ff3f;
-}
-
-#sound.muted input {
-  opacity: 0.45;
-}
-
-/* 狭い画面での球種一覧との重なり防止 */
-@media (max-width: 1072px) {
-  #sound {
-    bottom: 84px;
-  }
-}
-
-/* スタート画面と結果画面での音量の欄 */
-#menu:not([hidden]) ~ #sound {
-  bottom: var(--bottom);
-  border-radius: 99px;
-  background: #fffdf6;
-  box-shadow: 0 4px 0 rgb(20 50 80 / 28%);
-}
-
-#menu:not([hidden]) ~ #sound button {
-  border: 0;
-  border-radius: 99px;
-  background: #17324f;
-}
-
-#menu:not([hidden]) ~ #sound button:hover {
-  background: #2a4c72;
-}
-
-#menu:not([hidden]) ~ #sound input {
-  accent-color: #ffab1f;
-}
-
-#menu:not([hidden]) ~ #sound :focus-visible {
-  outline-color: #17324f;
-}
-
-/* 2列表示での、右の枠との重なり防止 */
-@media (min-width: 860px) {
-  #menu:not([hidden]) ~ #sound {
-    right: auto;
-    left: var(--left);
-  }
-}
-
 /* 拡大したまま試合に入り、戻せなくなるのを防止 */
 .touch body {
   touch-action: pan-x pan-y;
@@ -1193,8 +1158,7 @@ kbd {
   background: rgb(42 69 99 / 85%);
 }
 
-.touch #hud .shots li:not(.locked) kbd,
-.touch #sound input {
+.touch #hud .shots li:not(.locked) kbd {
   display: none;
 }
 
@@ -1202,26 +1166,8 @@ kbd {
   background: none;
 }
 
-.touch #sound {
-  padding: 6px;
-}
-
-.touch #menu[hidden] ~ #sound {
-  top: var(--top);
-  bottom: auto;
-  padding: 0;
-}
-
-.touch #hud:not([hidden]) ~ #sound {
-  right: calc(var(--right) + 84px);
-}
-
-.touch #sound button {
-  padding: 8px 14px;
-}
-
 @media (orientation: portrait) {
-  /* 「やめる」と消音の位置。得点表か練習の成績の下 */
+  /* 「やめる」の位置。得点表か練習の成績の下 */
   .touch {
     --under: calc(var(--top) + 66px);
   }
@@ -1231,14 +1177,9 @@ kbd {
     --under: calc(var(--top) + 100px);
   }
 
-  /* 相手が映らない、右端での縦並び */
+  /* 相手が映らない、右端への配置 */
   .touch #hud .quit {
     top: var(--under);
-  }
-
-  .touch #hud:not([hidden]) ~ #sound {
-    top: calc(var(--under) + 46px);
-    right: var(--right);
   }
 
   /* 幅320pxでも1行に収まる、体力の棒の長さ */
