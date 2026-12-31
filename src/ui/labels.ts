@@ -1,4 +1,5 @@
 import type { ShotType } from '../core/shots';
+import type { Surface } from '../core/surface';
 
 export const SHOT_LABELS: Record<ShotType, string> = {
   topspin: 'トップスピン',
@@ -24,6 +25,12 @@ export const STAGE_TIPS: Record<ShotType, { goal: string; tip: string }> = {
   flatServe: { goal: '対角の枠に速い球を入れる', tip: '短く押すとアウトになりにくい' },
   sliceServe: { goal: '対角の枠に曲げて入れる', tip: '曲がった方向へ低く逃げる' },
   kickServe: { goal: '対角の枠に高く弾ませる', tip: '入りやすく、曲がりと逆へ跳ねる' },
+};
+
+export const SURFACE_LABELS: Record<Surface, { name: string; effect: string }> = {
+  hard: { name: 'ハード', effect: '標準の弾み方' },
+  clay: { name: 'クレー', effect: '遅く、高く弾む' },
+  grass: { name: 'グラス', effect: '速く、低く弾む' },
 };
 
 export const SLOT_KEYS = ['左クリック / 1', '右クリック / 2', 'Shift+左 / 3', 'Shift+右 / 4', 'スペース / 5'];

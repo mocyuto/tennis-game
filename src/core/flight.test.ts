@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { aimShot, clampAim, courseOf, depthOf, type AimPoint } from './aim';
-import { simulateFlight, summarizeFlight } from './ball';
+import { STEPS_PER_SECOND, simulateFlight, summarizeFlight } from './ball';
 import { HALF_LENGTH, SINGLES_HALF_WIDTH } from './court';
 import { SHOT_TYPES, type ShotType } from './shots';
 import { MAX_STAGE } from './skills';
+import { SURFACES, type Surface } from './surface';
 import { groundDistance, length, type Vec3 } from './vec';
 
 const BASELINE = (y: number): Vec3 => ({ x: 0, y, z: HALF_LENGTH });
@@ -21,9 +22,9 @@ const CASES: Record<ShotType, Case> = {
   kickServe: { type: 'kickServe', from: SERVE(2.7), aim: { x: -2, z: -5.6 } },
 };
 
-function play({ type, from, aim }: Case, power: number) {
+function play({ type, from, aim }: Case, power: number, surface: Surface = 'hard') {
   const launch = aimShot(type, power, from, aim);
-  const flight = simulateFlight(launch, 2);
+  const flight = simulateFlight(launch, 2, surface);
   return { launch, flight, kmh: length(launch.velocity) * 3.6, ...summarizeFlight(flight) };
 }
 
@@ -50,6 +51,39 @@ describe('設計書の試算との一致', () => {
     expect(Math.abs(result.kmh - kmh)).toBeLessThan(1);
     expect(Math.abs(result.bounceHeight / height - 1)).toBeLessThan(0.05);
     expect(Math.abs(result.bounceDistance / distance - 1)).toBeLessThan(0.05);
+  });
+});
+
+describe('コートの違い', () => {
+  // [コート, 球種, 跳ねる高さ m, 2バウンド目までの距離 m]。球威は2段階
+  it.each<[Surface, ShotType, number, number]>([
+    ['clay', 'topspin', 1.66, 11.9],
+    ['clay', 'slice', 0.76, 5.2],
+    ['clay', 'flat', 0.97, 9.3],
+    ['clay', 'flatServe', 1.33, 12.8],
+    ['grass', 'topspin', 1.18, 12.6],
+    ['grass', 'slice', 0.58, 5.9],
+    ['grass', 'flat', 0.71, 10.1],
+    ['grass', 'flatServe', 0.97, 13.9],
+  ])('%s の %s は設計書の試算と一致する', (surface, type, height, distance) => {
+    const result = play(CASES[type], 2, surface);
+    expect(Math.abs(result.bounceHeight / height - 1)).toBeLessThan(0.05);
+    expect(Math.abs(result.bounceDistance / distance - 1)).toBeLessThan(0.05);
+  });
+
+  it.each(SHOT_TYPES)('%s は、クレーで高く遅く、グラスで低く速く弾み、落ちる場所は同じ', (type) => {
+    const [hard, clay, grass] = SURFACES.map((surface) => {
+      const { flight, bounceHeight } = play(CASES[type], 2, surface);
+      const [first, second] = flight.bounces;
+      const seconds = (second!.step - first!.step) / STEPS_PER_SECOND;
+      const speed = groundDistance(first!.position, second!.position) / seconds;
+      return { landing: first!.position, bounceHeight, speed };
+    });
+    expect([clay!.landing, grass!.landing]).toEqual([hard!.landing, hard!.landing]);
+    expect(clay!.bounceHeight).toBeGreaterThan(hard!.bounceHeight * 1.05);
+    expect(grass!.bounceHeight).toBeLessThan(hard!.bounceHeight * 0.95);
+    expect(clay!.speed).toBeLessThan(hard!.speed * 0.95);
+    expect(grass!.speed).toBeGreaterThan(hard!.speed * 1.05);
   });
 });
 
@@ -111,7 +145,7 @@ describe('狙い', () => {
       for (const x of [-9, 0, 9]) {
         for (const z of [0, -4, -8, -99]) {
           const aim = clampAim(type, from, { x, z });
-          const flight = simulateFlight(aimShot(type, power, from, aim), 1);
+          const flight = simulateFlight(aimShot(type, power, from, aim), 1, 'hard');
           const landing = flight.bounces[0]!.position;
           const label = `球威${power} (${aim.x}, ${aim.z})`;
           expect(groundDistance(landing, { ...aim, y: 0 }), label).toBeLessThan(0.1);

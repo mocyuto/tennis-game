@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Surface } from '../core/surface';
 import { instances, type Block } from './shapes';
 
 // 選手が走れる範囲より外側の壁の位置
@@ -15,7 +16,8 @@ const OCCUPANCY = 0.86;
 
 // 昼の屋外の色。球と弾道が見分けられるよう、中間の明るさで彩度は控えめ
 const SKY = '#3a8dd4';
-const FLOOR = '#2f6096';
+// コートの外側の床
+const FLOORS: Record<Surface, string> = { hard: '#2f6096', clay: '#6d3521', grass: '#295523' };
 const WALL = '#1f4f8c';
 const WALL_TOP = '#9db7d2';
 const STEPS = ['#6f8198', '#7b8da4'];
@@ -70,14 +72,12 @@ function createStand(halfWidth: number): THREE.Group {
 export class Stands {
   readonly root = new THREE.Scene();
   private readonly stands: THREE.Group[];
+  private readonly floor = new THREE.MeshBasicMaterial();
 
   constructor() {
     this.root.background = new THREE.Color(SKY);
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(120, 120),
-      new THREE.MeshBasicMaterial({ color: FLOOR }),
-    );
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), this.floor);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.02;
 
@@ -97,6 +97,10 @@ export class Stands {
     const sun = new THREE.DirectionalLight('#ffffff', 1.8);
     sun.position.set(6, 14, 8);
     this.root.add(floor, new THREE.HemisphereLight('#e8f2ff', '#5f7488', 1.7), sun, ...this.stands);
+  }
+
+  setSurface(surface: Surface): void {
+    this.floor.color.set(FLOORS[surface]);
   }
 
   // 視点の手前をふさぐ辺は非表示

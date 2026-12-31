@@ -3,6 +3,7 @@ import type { Point } from '../core/player';
 import type { Score, Side } from '../core/score';
 import { SHOT_TYPES } from '../core/shots';
 import { FRIEND_LEVEL, parseFriendSkills, type Skills } from '../core/skills';
+import { parseSurface } from '../core/surface';
 import type { Vec3 } from '../core/vec';
 import { DEFAULT_LOOK, parseLook, type Look } from '../render/look';
 import type { Checkpoint, TimedInput } from './hostedMatch';
@@ -79,6 +80,7 @@ const score = object<Score>({ tiebreak: boolean, points: pair(integer), games: p
 
 const snapshot = object<Snapshot>({
   tick: integer,
+  surface: parseSurface,
   players: pair(
     object<MovingPlayer>({
       position: point,

@@ -4,10 +4,10 @@ import { HALF_LENGTH, SERVICE_LINE, SINGLES_HALF_WIDTH } from '../core/court';
 import {
   FLAT_HEIGHT,
   MAX_CONTACT_HEIGHT,
-  SMASH_HEIGHT,
   endOf,
   hitSkills,
   isForehand,
+  smashHeight,
   type MatchBall,
   type MatchState,
   type PlayerInput,
@@ -77,7 +77,7 @@ function findIntercept(
   const player = state.players[side];
   const { position } = player;
   const end = endOf(side);
-  const { points, bounces } = simulateFlight(ball, 2 - ball.bounces);
+  const { points, bounces } = simulateFlight(ball, 2 - ball.bounces, state.surface);
   const firstBounce = ball.bounces > 0 ? 0 : (bounces[0]?.step ?? 0);
   let best: { cost: number; intercept: Intercept } | null = null;
 
@@ -86,7 +86,8 @@ function findIntercept(
     const depth = at.z * end;
     if (at.y < 0.25 || at.y > MAX_CONTACT_HEIGHT || depth < MIN_NET_DISTANCE) continue;
     const beforeBounce = i <= firstBounce;
-    const smash = at.y >= SMASH_HEIGHT && depth < SMASH_AREA;
+    const high = at.y >= smashHeight(state.surface, !beforeBounce);
+    const smash = high && depth < SMASH_AREA;
     if (beforeBounce && (ball.serve || (depth > SERVICE_LINE && !smash))) continue;
 
     const next = points[i + 1]!;
@@ -101,7 +102,7 @@ function findIntercept(
       const cost = height + distance * 0.1 + (slack < 0 ? 5 - slack * 10 : 0);
       if (!best || cost < best.cost) {
         const flat = !beforeBounce && at.y >= FLAT_HEIGHT;
-        const kind = at.y >= SMASH_HEIGHT ? 'smash' : beforeBounce ? 'volley' : 'stroke';
+        const kind = high ? 'smash' : beforeBounce ? 'volley' : 'stroke';
         const { control } = hitSkills(player.skills, kind, isForehand(stand, at, side));
         best = { cost, intercept: { stand, tick: state.tick + i, late: slack < 0, flat, smash, control } };
       }

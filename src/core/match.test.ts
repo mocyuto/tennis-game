@@ -21,6 +21,7 @@ import { addResult, xpToNext } from './progress';
 import { seededRng, type Rng } from './rng';
 import type { ShotType } from './shots';
 import { NEW_SKILLS, type Skills } from './skills';
+import { SURFACES, type Surface } from './surface';
 import { plan } from './swing';
 import { length, type Vec3 } from './vec';
 import { NEW_SCORE, isCrucial, isMatchWon, pointLabel, winPoint, type Score, type Side } from './score';
@@ -222,8 +223,8 @@ describe('返球', () => {
     expect(state.players[0].lastHit?.kind).toBe('volley');
   });
 
-  it('止まっていれば、先読みした打点と時刻で打つ', () => {
-    const start = createMatch([5, 5]);
+  it.each(SURFACES)('止まっていれば、先読みした打点と時刻で打つ (%s)', (surface) => {
+    const start = createMatch([5, 5], 0, undefined, false, surface);
     start.players[1].position = { x: -3.3, z: -HALF_LENGTH - 1 };
     const back = { ...IDLE, shot: 'topspin' as const, aim: { x: 0, z: 8 } };
     const served = run(start, () => [SERVE, back], PERFECT, (s) => s.shots === 1).state;
@@ -422,12 +423,12 @@ describe('途中の球', () => {
   });
 
   // 高く弾む相手のトップスピンを、立つ深さを変えて打つ
-  const returnHigh = (z: number, shot: 'flat' | 'topspin') => {
+  const returnHigh = (z: number, shot: 'flat' | 'topspin', surface: Surface = 'hard', depth = 9) => {
     const { position, velocity } = plan({
       type: 'topspin',
       skills: { power: 0, control: 0 },
       position: { x: 0, y: 1, z: -HALF_LENGTH },
-      aim: { x: 0, z: 9 },
+      aim: { x: 0, z: depth },
       moving: 0,
       tired: 0,
       kind: 'stroke',
@@ -435,6 +436,7 @@ describe('途中の球', () => {
       secondServe: false,
     });
     const start = flying(1, position, velocity, { x: 0.5, z });
+    start.surface = surface;
     start.players[0].skills = FLAT;
     const input = { ...IDLE, shot, aim: { x: 0, z: -9.5 } };
     const { events } = run(start, () => [input, IDLE], () => 0.5, (s) => paused(s) || s.shots === 2);
@@ -465,9 +467,10 @@ describe('途中の球', () => {
   });
 
   // ネット前で、頭上へ来た球を打つ
-  const hitHigh = (shot: ShotType, height: number, bounces = 0) => {
+  const hitHigh = (shot: ShotType, height: number, bounces = 0, surface: Surface = 'hard') => {
     const start = flying(1, { x: 0.5, y: height, z: 3 }, { x: 0, y: 0, z: 12 }, { x: 0, z: 3.5 });
     start.ball = { ...start.ball!, bounces };
+    start.surface = surface;
     start.players[0].skills = { ...NEW_SKILLS, shots: ['lob', 'drop', 'flat'], power: 1, forehand: 3, backhand: 3 };
     start.players[0].reserved = shot;
     const input = { ...IDLE, aim: { x: 2, z: -8.5 } };
@@ -491,6 +494,24 @@ describe('途中の球', () => {
     for (const shot of ['slice', 'lob', 'drop'] as const) {
       expect(hitHigh(shot, SMASH_HEIGHT + 0.3)).toMatchObject({ kind: 'volley', type: shot });
     }
+  });
+
+  it('クレーで弾んだ後の球は、2.3 m以上でスマッシュになる', () => {
+    expect(hitHigh('topspin', 2.2, 1, 'clay')).toMatchObject({ kind: 'stroke', type: 'topspin' });
+    expect(hitHigh('topspin', 2.4, 1, 'clay')).toMatchObject({ kind: 'smash', type: 'flat' });
+    expect(hitHigh('topspin', 2.2, 0, 'clay')).toMatchObject({ kind: 'smash', type: 'flat' });
+    expect(hitHigh('topspin', 2.2, 1, 'grass')).toMatchObject({ kind: 'smash', type: 'flat' });
+  });
+
+  it.each(SURFACES)('ベースラインの後ろで返す普通のトップスピンは、スマッシュにならない (%s)', (surface) => {
+    const heights: number[] = [];
+    for (let z = 12.7; z <= 14.5; z += 0.3) {
+      const hit = returnHigh(z, 'topspin', surface)!;
+      expect(hit.type, `ネットから${z} m`).toBe('topspin');
+      heights.push(hit.position.y);
+    }
+    // クレーでは、ほかのコートの下限より高い打点
+    expect(Math.max(...heights) > SMASH_HEIGHT).toBe(surface === 'clay');
   });
 
   it('CPUは浅いロブを前に出てスマッシュし、深いロブでは減る', () => {
@@ -570,11 +591,11 @@ describe('途中の球', () => {
 });
 
 describe('CPU同士の試合', () => {
-  const playAll = (levels: [number, number], seed: number, tiebreak = false) => {
+  const playAll = (levels: [number, number], seed: number, tiebreak = false, surface?: Surface) => {
     const rng = seededRng(seed);
     const cpus = [createCpu(0, levels[0], rng), createCpu(1, levels[1], rng)] as const;
     return run(
-      createMatch(levels, 0, undefined, tiebreak),
+      createMatch(levels, 0, undefined, tiebreak, surface),
       (s) => [cpus[0](s), cpus[1](s)],
       rng,
       (s) => s.phase.name === 'over',
@@ -595,6 +616,19 @@ describe('CPU同士の試合', () => {
     expect(winner - loser).toBeGreaterThanOrEqual(2);
     expect(score.games).toEqual([0, 0]);
     expect(phase).toMatchObject({ winner: score.points[0] === winner ? 0 : 1 });
+  });
+
+  it('クレーでは、グラスより返せない球で決まりにくく、打ち合いが長い', () => {
+    const [clay, grass] = (['clay', 'grass'] as const).map((surface) => {
+      const events = [1, 2, 3, 4].flatMap((seed) => playAll([1, 1], seed, false, surface).events);
+      const points = events.filter((event) => event.kind === 'point');
+      return {
+        shots: events.filter(({ kind }) => kind === 'hit').length / points.length,
+        winners: points.filter(({ reason }) => reason === 'notReturned').length / points.length,
+      };
+    });
+    expect(clay!.shots).toBeGreaterThan(grass!.shots);
+    expect(clay!.winners).toBeLessThan(grass!.winners);
   });
 
   it('落下予測点は実際の着地点と一致し、ネットにかかる球では出ない', () => {

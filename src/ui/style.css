@@ -623,6 +623,69 @@ kbd {
   color: #4a2300;
 }
 
+/* コートの種類 */
+#menu .surfaces {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#menu .surfaces legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 16px;
+}
+
+#menu .surfaces label {
+  position: relative;
+  display: grid;
+}
+
+#menu .surfaces input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#menu .surfaces span {
+  padding: 20px 6px 8px;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: linear-gradient(var(--color) 14px, var(--row) 14px) border-box;
+  text-align: center;
+}
+
+#menu .surfaces small {
+  color: var(--muted);
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
+#menu .surfaces input:checked + span {
+  border-color: var(--color);
+  background: linear-gradient(var(--color) 14px, #fffdf6 14px) border-box;
+}
+
+#menu .surfaces input:focus-visible + span {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+#menu .surfaces:disabled {
+  opacity: 0.55;
+}
+
+#menu p + .surfaces,
+#menu .surfaces + .opponents {
+  margin-top: 14px;
+}
+
 #menu dl {
   display: grid;
   grid-template-columns: 80px 1fr;
