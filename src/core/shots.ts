@@ -92,7 +92,7 @@ export const SHOTS: Record<ShotType, ShotSpec> = {
   },
   flatServe: {
     serve: true,
-    launch: { speedKmh: [85, 185] },
+    launch: { speedKmh: [85, 200] },
     topRpm: 600,
     sideRpm: 0,
     bounce: { vertical: 0.72, forward: 0.72, sideways: 0 },
