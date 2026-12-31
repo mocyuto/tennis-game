@@ -132,11 +132,11 @@ describe('部屋', () => {
     const { host, guest } = await playRoom();
     host.socket.send(input({ ...INPUT, shot: 'flatServe' }));
     const served = await guest.seen(({ events }) => events.some(({ kind }) => kind === 'hit'));
-    // 参加した人から見ると、奥の相手が打ち、自分は手前で右に動く
+    // 参加した人から見た、奥の相手のサーブと、最初の位置 (3.3 m) より右へ動いた手前の自分
     expect(served.events).toMatchObject([{ kind: 'hit', hit: { player: 1, type: 'flatServe' } }]);
     expect(served.ball!.position.z).toBeLessThan(0);
     expect(served.players[0].position.z).toBeGreaterThan(0);
-    expect(served.players[0].velocity.x).toBeGreaterThan(0);
+    expect(served.players[0].position.x).toBeGreaterThan(3.3);
     const same = await host.seen(({ tick }) => tick === served.tick);
     expect(same.events).toMatchObject([{ kind: 'hit', hit: { player: 0 } }]);
     expect(same.players[1].position.x).toBeCloseTo(-served.players[0].position.x);

@@ -18,12 +18,15 @@ export const STILL: Motion = {
   result: null,
 };
 
-const RIGHT_BALL: Relative = { right: 0.78, up: 0.95, forward: 0.38 };
-const LEFT_BALL: Relative = { right: -0.58, up: 0.95, forward: 0.42 };
+const RIGHT_BALL: Relative = { right: 0.62, up: 0.95, forward: 0.08 };
+const LEFT_BALL: Relative = { right: -0.6, up: 0.95, forward: 0.07 };
+
+// 動きを切り替える秒数。真ん中が打つ瞬間
+export const MOVE_SECONDS = 2;
 
 const swing = (type: ShotType, at: Relative, kind: HitKind = 'stroke') => (time: number): Motion => ({
   ...STILL,
-  stroke: { type, kind, at, side: at.right >= 0 ? 1 : -1, time: time - 0.7 },
+  stroke: { type, kind, at, side: at.right >= 0 ? 1 : -1, time: time - MOVE_SECONDS / 2 },
 });
 
 // 対戦待ちの素振り
@@ -33,15 +36,14 @@ export const PRACTICE_SWING = swing('topspin', RIGHT_BALL);
 const MOVES: ((time: number) => Motion)[] = [
   swing('topspin', RIGHT_BALL),
   swing('topspin', LEFT_BALL),
-  swing('slice', LEFT_BALL),
-  swing('topspin', { right: 0.6, up: 1.22, forward: 0.48 }, 'volley'),
-  swing('topspin', { right: -0.48, up: 1.22, forward: 0.52 }, 'volley'),
-  swing('flatServe', { right: 0.06, up: 2.68, forward: 0.42 }, 'serve'),
+  swing('slice', { right: -0.76, up: 0.95, forward: 0.13 }),
+  swing('topspin', { right: 0.61, up: 1.22, forward: 0.18 }, 'volley'),
+  swing('topspin', { right: -0.6, up: 1.22, forward: 0.16 }, 'volley'),
+  swing('flatServe', { right: 0, up: 2.7, forward: 0.4 }, 'serve'),
   () => ({ ...STILL, right: 5 }),
   () => ({ ...STILL, result: 'won' }),
   () => ({ ...STILL, result: 'lost' }),
 ];
-export const MOVE_SECONDS = 1.7;
 
 // キャラクターを選ぶ画面
 export class Dressing {

@@ -30,7 +30,7 @@ export type StrokeName =
   | 'forehandVolley' | 'backhandVolley'
   | 'forehandLob' | 'backhandLob'; // prettier-ignore
 export type LoopName = 'ready' | 'run' | 'back' | 'shuffleRight' | 'shuffleLeft' | 'won' | 'lost';
-export type ClipName = `${StrokeName}${Height}` | LoopName | 'serve' | 'split';
+export type ClipName = `${StrokeName}${Height}` | LoopName | 'serve' | 'smash' | 'split';
 
 type Clip = {
   start: number;
@@ -42,6 +42,7 @@ type Clip = {
   data: Int16Array;
 };
 type Turn = [number, number, number, number];
+type Turns = [THREE.Quaternion, THREE.Quaternion, THREE.Quaternion];
 
 type File = {
   fps: number;
@@ -100,9 +101,13 @@ export class Pose {
   // otherへ近づける。partがlegsなら腰と脚だけ
   blend(other: Pose, amount: number, part: 'all' | 'legs' = 'all'): this {
     if (amount <= 0) return this;
+    if (amount >= 1 && part === 'all') return this.copy(other);
     const mine = this.values.slice();
+    const twist = this.waist.slerp(other.waist, amount);
     this.mix((i) => mine[i]!, (i) => other.values[i]!, amount, part === 'legs');
     if (part === 'all') {
+      // 腰と胸が逆回りに向きを変えて、ねじれるのを防止
+      this.set('upperChest', this.turn('hips', new THREE.Quaternion()).multiply(twist));
       // 左手の角度は、ラケットに添えている強さに応じて混ぜる
       const held = other.hold * amount;
       const total = mine[HOLD]! * (1 - amount) + held;
@@ -132,6 +137,22 @@ export class Pose {
     if (!legs) for (let i = HOLD; i < STORED; i++) lerp(i);
   }
 
+  // 前の動きからの移り変わり。fromとstartは移り始めの、前と次の姿勢。ずれだけを消し、混ぜる間の停止を防止
+  follow(from: Pose, start: Pose, amount: number): this {
+    if (amount >= 1) return this;
+    const mixed = new Pose().copy(from).blend(this, amount);
+    const gap = (a: THREE.Quaternion, b: THREE.Quaternion) => a.multiply(b.invert()).slerp(new THREE.Quaternion(), amount);
+    const waist = gap(from.waist, start.waist).multiply(this.waist);
+    for (const joint of JOINTS) {
+      const [a, b, now] = [from, start, this].map((pose) => pose.turn(joint, new THREE.Quaternion())) as Turns;
+      if (joint !== 'upperChest') this.set(joint, gap(a, b).multiply(now));
+    }
+    this.set('upperChest', this.turn('hips', new THREE.Quaternion()).multiply(waist));
+    for (let i = HIPS_AT; i < TURNS; i++) this.values[i]! += (from.values[i]! - start.values[i]!) * (1 - amount);
+    this.values.set(mixed.values.subarray(HOLD), HOLD);
+    return this;
+  }
+
   // 元の身長でのメートル
   hipsAt(target: THREE.Vector3): THREE.Vector3 {
     return target.fromArray(this.values, HIPS_AT);
@@ -141,12 +162,55 @@ export class Pose {
     return target.fromArray(this.values, TURNS + JOINTS.indexOf(joint) * 4);
   }
 
+  private set(joint: Joint, turn: THREE.Quaternion): void {
+    turn.toArray(this.values, TURNS + JOINTS.indexOf(joint) * 4);
+  }
+
+  // 腰から見た胸の回転
+  private get waist(): THREE.Quaternion {
+    return this.turn('hips', new THREE.Quaternion()).invert().multiply(this.turn('upperChest', new THREE.Quaternion()));
+  }
+
+  // 人物の向きからの横の向き (ラジアン)。正は左
+  yaw(joint: 'hips' | 'upperChest'): number {
+    const front = new THREE.Vector3(0, 0, -1).applyQuaternion(this.turn(joint, new THREE.Quaternion()));
+    return Math.atan2(-front.x, -front.z);
+  }
+
   // 人物の向きを軸にした、腰と胸の横回転 (ラジアン)
   twist(hips: number, chest: number): this {
     const turn = new THREE.Quaternion();
     for (const [joint, angle] of [['hips', hips], ['upperChest', chest]] as const) {
-      this.turn(joint, turn).premultiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, angle));
-      turn.toArray(this.values, TURNS + JOINTS.indexOf(joint) * 4);
+      this.set(joint, this.turn(joint, turn).premultiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, angle)));
+    }
+    return this;
+  }
+
+  // 脚の向きを保った、腰だけの横回転 (ラジアン)
+  twistHips(angle: number): this {
+    return this.keepLegs(() => this.twist(angle, 0));
+  }
+
+  // 脚の向きを保った、腰と胸の傾き。toは倒す向きで、長さが角度 (ラジアン)
+  tilt(to: THREE.Vector3): this {
+    const axis = new THREE.Vector3(to.z, 0, -to.x);
+    const angle = axis.length();
+    if (angle < 1e-4) return this;
+    axis.divideScalar(angle);
+    return this.keepLegs(() => {
+      for (const [joint, share] of [['hips', 0.5], ['upperChest', 1]] as const) {
+        const turn = new THREE.Quaternion().setFromAxisAngle(axis, angle * share);
+        this.set(joint, turn.multiply(this.turn(joint, new THREE.Quaternion())));
+      }
+    });
+  }
+
+  private keepLegs(turnHips: () => void): this {
+    const before = this.turn('hips', new THREE.Quaternion());
+    turnHips();
+    const keep = this.turn('hips', new THREE.Quaternion()).invert().multiply(before);
+    for (const joint of ['rightUpperLeg', 'leftUpperLeg'] as const) {
+      this.set(joint, this.turn(joint, new THREE.Quaternion()).premultiply(keep));
     }
     return this;
   }

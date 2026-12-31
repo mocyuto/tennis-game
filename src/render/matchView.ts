@@ -24,10 +24,12 @@ const BALL_SCALE = 2.2;
 // 球が届くどれだけ前から体を横に向けるか (秒)
 const PREPARE_SECONDS = 0.95;
 // 打つと決まるまで、引いたまま待つ姿勢 (秒)
-const WAIT_SECONDS = 0.28;
-const STROKE_SECONDS = 0.7;
+const WAIT_SECONDS = 0.4;
+// ぎりぎり届く球にも間に合うように振り出す、届く範囲の外の幅 (m)
+const STRETCH = 0.5;
+const STROKE_SECONDS = 1;
 // サーブの球が左手を離れてから、打つまでの秒数
-const TOSS_SECONDS = 0.42;
+const TOSS_SECONDS = 0.7;
 const GRAVITY = 9.81;
 // カメラの高さ、選手から後ろへの距離、見下ろす点までの奥行き (m) と、選手の左右の動きを追う割合
 const VIEW = {
@@ -38,14 +40,16 @@ const VIEW = {
 };
 
 // 体の正面とみなし、打つ側を変えない幅 (m)
-const CENTER = 0.2;
+const CENTER = 0.4;
+// ストップなしの選手が、全速から止まるまでの秒数
+const STOP_SECONDS = 0.2;
 // 打つ直前の、フォアとバックを変えない時間
 const COMMIT_SECONDS = 0.15;
-// 振り終わりを切り上げて次の球に備える、打ってからと次の打点までの秒数
-const FOLLOW_SECONDS = 0.1;
-const HURRY_SECONDS = 0.3;
+// 次の球に備えて振り終わりを切り上げる、打ってからの秒数。次の打点が近いほど早い
+const cutAt = (next: number) => THREE.MathUtils.clamp(next - 0.2, 0.1, 0.4);
 
-type Hit = Pick<Stroke, 'type' | 'at' | 'side'> & { shot: number };
+// atはコートでの打点
+type Hit = Pick<Stroke, 'type' | 'side'> & { shot: number; at: Vec3 };
 
 // 選手の向きを基準にした球の位置
 function relativeTo(player: Point, end: 1 | -1, at: Vec3): Relative {
@@ -140,7 +144,9 @@ export class MatchView {
   setVisible(visible: boolean, stamina = false): void {
     this.root.visible = visible;
     for (const { rest, base } of this.gauges) rest.visible = base.visible = stamina;
-    if (visible) this.reset();
+    if (!visible) return;
+    this.reset();
+    this.characters.forEach((character) => character.reset());
   }
 
   private reset(): void {
@@ -181,8 +187,8 @@ export class MatchView {
   private recordSwing({ ball, players }: MatchState): void {
     if (!ball || this.hits[ball.hitter]?.shot === ball.shot) return;
     const { hitter, type, shot } = ball;
-    const at = relativeTo(players[hitter].position, endOf(hitter), ball.position);
-    this.hits[hitter] = { type, at, side: this.sideOf(hitter, at, 0), shot };
+    const side = this.sideOf(hitter, relativeTo(players[hitter].position, endOf(hitter), ball.position), 0);
+    this.hits[hitter] = { type, at: ball.position, side, shot };
   }
 
   celebrate(winner: Side): void {
@@ -265,32 +271,36 @@ export class MatchView {
 
   private strokeOf(state: MatchState, side: Side): Stroke | null {
     const { phase } = state;
-    const { position, lastHit, reserved } = state.players[side];
+    const { position, velocity, lastHit, reserved } = state.players[side];
     const hit = this.hits[side];
     const age = lastHit ? timeOf(state) - lastHit.time : Infinity;
     const next = predictHit(state, side);
-    const hurried = next !== null && next.seconds < HURRY_SECONDS && age > FOLLOW_SECONDS;
-    if (hit && lastHit && age < STROKE_SECONDS && !hurried) {
+    const until = next && next.seconds < PREPARE_SECONDS ? cutAt(next.seconds) : STROKE_SECONDS;
+    const from = (at: Vec3) => relativeTo(position, endOf(side), at);
+    if (hit && lastHit && age < until) {
       this.turned[side] = 0;
-      return { ...hit, kind: lastHit.kind, time: age };
+      return { ...hit, at: from(hit.at), kind: lastHit.kind, time: age };
     }
 
     if (phase.name === 'serve' && phase.windup && state.server === side) {
       const time = (state.tick - phase.windup.until) / STEPS_PER_SECOND;
       const contact = { x: position.x, y: SERVE_HEIGHT, z: HALF_LENGTH * endOf(side) };
-      const at = relativeTo(position, endOf(side), contact);
-      return { kind: 'serve', type: phase.windup.type, at, side: 1, time };
+      return { kind: 'serve', type: phase.windup.type, at: from(contact), side: 1, time };
     }
 
     if (!next || next.seconds > PREPARE_SECONDS) {
       this.turned[side] = 0;
       return null;
     }
-    const at = relativeTo(position, endOf(side), next.position);
-    const facing = (this.turned[side] = this.sideOf(side, at, next.seconds));
-    const waiting = !(next.reachable && reserved) && next.seconds < WAIT_SECONDS;
+    // 今すぐ止まったときの位置から見た側。直前の持ち替えと、体の逆側での打球の両方を少なくする目安
+    const ahead = Math.min(next.seconds, STOP_SECONDS) / 2;
+    const stopped = { x: position.x + velocity.x * ahead, z: position.z + velocity.z * ahead };
+    const facing = this.sideOf(side, relativeTo(stopped, endOf(side), next.position), next.seconds);
+    this.turned[side] = facing;
+    const swings = reserved && next.distance < REACH + STRETCH;
+    const waiting = !swings && next.seconds < WAIT_SECONDS;
     const time = waiting ? -WAIT_SECONDS : -next.seconds;
-    return { kind: next.kind, type: reserved ?? 'topspin', at, side: facing, time, waiting };
+    return { kind: next.kind, type: reserved ?? 'topspin', at: from(next.position), side: facing, time, waiting };
   }
 
   private renderBall(previous: MatchState, state: MatchState, alpha: number): void {

@@ -5,6 +5,7 @@ import { HALF_LENGTH } from './court';
 import {
   FLAT_HEIGHT,
   MAX_CONTACT_HEIGHT,
+  REACH,
   SMASH_HEIGHT,
   accepts,
   createMatch,
@@ -13,6 +14,7 @@ import {
   predictHit,
   predictLanding,
   step,
+  timeOf,
   type MatchEvent,
   type MatchState,
   type PlayerInput,
@@ -120,6 +122,11 @@ describe('サーブ', () => {
     const second = run(first.state, () => [SERVE, IDLE], WILD, (s) => s.score.points[1] === 1);
     expect(second.events.at(-1)).toMatchObject({ kind: 'point', winner: 1, reason: 'doubleFault' });
     expect(second.state.secondServe).toBe(false);
+  });
+
+  it('サーブは、押してから1秒で打つ', () => {
+    const { state } = run(createMatch([1, 1]), () => [SERVE, IDLE], PERFECT, (s) => s.ball !== null);
+    expect(timeOf(state)).toBeCloseTo(1, 1);
   });
 
   it('覚えていないサーブは打てない', () => {
@@ -233,15 +240,16 @@ describe('返球', () => {
     const predicted = predictHit(served, 1)!;
     const { state, events } = run(served, () => [IDLE, back], PERFECT, (s) => s.shots === 2);
     const hit = events.find((e) => e.kind === 'hit')!.hit;
-    expect(predicted).toMatchObject({ kind: 'stroke', reachable: true, position: hit.position });
+    expect(predicted).toMatchObject({ kind: 'stroke', position: hit.position });
+    expect(predicted.distance).toBeLessThan(REACH);
     expect(predicted.seconds).toBeCloseTo((state.tick - served.tick) / 120, 1);
   });
 
-  it('届かない位置なら、先読みは届かない印が付く', () => {
+  it('届かない位置なら、先読みした打点は届く範囲の外になる', () => {
     const start = createMatch([5, 5]);
     start.players[1].position = { x: 4, z: -HALF_LENGTH - 1 };
     const { state } = run(start, () => [SERVE, IDLE], PERFECT, (s) => s.shots === 1);
-    expect(predictHit(state, 1)).toMatchObject({ reachable: false });
+    expect(predictHit(state, 1)!.distance).toBeGreaterThan(REACH);
   });
 });
 

@@ -22,17 +22,27 @@ def rotation(vector):
     return Quaternion(vector.normalized(), vector.length) if vector.length > 1e-9 else Quaternion()
 
 
-def key(time, **values):
+def key(time, at=(0, 0), **values):
     """1つのキーポーズ。
 
+    at: 体の立つ位置(右, 前)。足のほかの位置は、ここから測る
     hips: (右, 前, 上のずれ, 向き, 右への傾き, 前への傾き)
     chest: (向き, 右への傾き, 前への傾き)
     ball: 面の中心。gripの代わりに使うと、gripを逆算する
-    grip, tip, face: ラケットの握る位置、先端の向き、フォアハンド側の面の向き
-    left: (手首の位置, 指の向き, 手のひらの向き)
+    grip, tip, face: ラケットの握る位置、先端の向き、フォアハンド側の面の向き。3つ一緒に書く
+    left: (手首の位置, 指の向き, 手のひらの向き)。向きを省くと前腕に沿わせる
     right: leftと同じ。ラケットを左手だけで持つ動きで使う
     right_foot, left_foot: (右, 前, 高さ, 向き, かかとの上がり, 傾き)
+    face, roll, elbow_r, elbow_l: 目安。書き出すときに、手首と腕に無理のない向きへ変更
     """
+    moved = lambda v: (v[0] + at[0], v[1] + at[1], *v[2:])
+    for name in ("hips", "grip", "ball"):
+        if name in values:
+            values[name] = moved(values[name])
+    for name in ("left", "right"):
+        if name in values:
+            place, *turn = values[name]
+            values[name] = (moved(place), *turn)
     return {"time": time, **values}
 
 
@@ -75,6 +85,38 @@ class Track:
         ]
 
 
+# 最後の軸をoffsetsだけずらした表。rateは1段の時間で無理なく動ける段数
+def slide(table, offsets, rate):
+    rows = np.full((len(offsets), *table.shape), np.inf)
+    size = table.shape[-1]
+    for row, d in zip(rows, offsets):
+        row[..., max(0, d) : size + min(0, d)] = table[..., max(0, -d) : size - max(0, d)] + (d / rate) ** 2
+    return rows
+
+
+def cheapest(rows, step, rates, spans):
+    """時刻ごとの表をたどる、無理と急な変化の合計が最も小さい道すじ"""
+    offsets = [(a, b) for a in range(-spans[0], spans[0] + 1) for b in range(-spans[1], spans[1] + 1)]
+    total, back = rows[0], []
+    for row, dt in zip(rows[1:], step):
+        moved = np.full((len(offsets), *row.shape), np.inf)
+        for table, (a, b) in zip(moved, offsets):
+            (n, m) = row.shape
+            cost = (a / (rates[0] * dt)) ** 2 + (b / (rates[1] * dt)) ** 2
+            here = slice(max(0, a), n + min(0, a)), slice(max(0, b), m + min(0, b))
+            before = slice(max(0, -a), n - max(0, a)), slice(max(0, -b), m - max(0, b))
+            table[here] = total[before] + cost
+        back.append(moved.argmin(axis=0))
+        total = row + moved.min(axis=0)
+    at = np.unravel_index(np.argmin(total), total.shape)
+    path = [at]
+    for chosen in reversed(back):
+        a, b = offsets[chosen[at]]
+        at = (at[0] - a, at[1] - b)
+        path.append(at)
+    return path[::-1]
+
+
 class Clip:
     def __init__(self, skeleton, keys, loop=False):
         self.skeleton, self.loop = skeleton, loop
@@ -114,6 +156,8 @@ class Clip:
                     times.append(k["time"])
                     values.append(list(value))
         for channel, (times, values) in found.items():
+            if times != sorted({*times}):
+                raise ValueError(f"{channel}の時刻が重なるか、順番が逆: {times}")
             self.tracks[channel] = Track(times, values, self.loop)
 
     def hips(self, k):
@@ -154,10 +198,12 @@ class Clip:
 
         def read(k):
             place, chest = self.torso(k["time"])
-            wrist, fingers, palm = (Vector(v) for v in k[name])
+            wrist, *facing = (Vector(v) for v in k[name])
             inside = chest.inverted()
-            turn = figure.between(rest, -UP, fingers, palm)
-            return {f"wrist_{side}": inside @ (wrist - place), f"hand_{side}": inside @ turn}
+            found = {f"wrist_{side}": inside @ (wrist - place), f"loose_{side}": [0.0 if facing else 1.0]}
+            if facing:
+                found[f"hand_{side}"] = inside @ figure.between(rest, -UP, *facing)
+            return found
 
         return read
 
@@ -201,7 +247,8 @@ class Clip:
         }
         for side in "rl" if self.carry else "l":
             c[f"wrist_{side}"] = place + chest @ value(f"wrist_{side}")
-            c[f"hand_{side}"] = chest @ self.rotation(f"hand_{side}", time)
+            c[f"hand_{side}"] = chest @ self.rotation(f"hand_{side}", time) if f"hand_{side}" in self.tracks else chest
+            c[f"loose_{side}"] = self.tracks[f"loose_{side}"].at(time)[0]
         for name in ("roll", "roll_l", "hold", "hold_at"):
             c[name] = self.tracks[name].at(time)[0]
         for name in ("foot_r", "foot_l"):
@@ -213,72 +260,82 @@ class Clip:
     def pose(self, time):
         return figure.solve(self.skeleton, self.controls(time))
 
-    # 握りは1振りの間変えず、手首と前腕に無理のないよう、打点の前後で面を返す
+    @property
+    def moments(self):
+        """腕の無理を調べる時刻。動きの速い打点の前後は細かく"""
+        count = max(2, round((self.end - self.start) / 0.05))
+        times = [self.start + (self.end - self.start) * i / count for i in range(count + 1)]
+        if self.loop or self.start >= 0:
+            return times
+        return sorted({*(t for t in times if abs(t) > 0.11), *(i * 0.025 for i in range(-4, 5))})
+
+    # 手首と前腕に無理のない、握りの角度(1振りの間は同じ)、面の返し、ひじの向きの選択
     def settle_grip(self):
-        count = 9 if self.loop else 18
-        times = [self.start + (self.end - self.start) * i / (count - 1) for i in range(count)]
-        if not self.loop and self.start < 0:
-            times = sorted({*(t for t in times if abs(t) > 0.03), 0.0})
-        angles = range(-180, 180, 10)
-        strain = {"R": [], "L": []}
-        for time in times:
-            c = self.controls(time)
-            for side, channel in (("R", "roll"), ("L", "roll_l")):
-                row = []
-                for angle in angles:
-                    pose = figure.solve(self.skeleton, {**c, channel: angle})
-                    used = 1 if side == "R" else c["hold"] ** 2
-                    wrist, twist = math.hypot(*pose.wrist[side]), abs(pose.twist[side])
-                    row.append(used * ((max(0, wrist - 25) / 20) ** 2 + (max(0, twist - 60) / 25) ** 2))
-                strain[side].append(row)
-
+        times = self.moments
+        # 1秒で無理なく動かせる、面とひじの段数
+        quick, slow = 80, 40
+        angles, swings = np.arange(-180, 180, 10), np.arange(-100, 101, 20)
         size = len(angles)
-        wanted = self.tracks["roll"].at(0)[0]
+        strain = {side: np.zeros((len(times), size, len(swings))) for side in "RL"}
+        controls = [self.controls(t) for t in times]
+        for i, c in enumerate(controls):
+            for side in "RL":
+                held = 1 if side == "R" else c["hold"] ** 2
+                if held > 0 and not (side == "R" and self.carry):
+                    strain[side][i] = held * np.array(figure.strains(self.skeleton, c, side, angles, swings))
+        # 指定したひじの向きから離れるほど大きい無理
+        for row in strain.values():
+            row += (swings / 90) ** 2
+        step = np.diff(times)
         # 打点では面の向きを変えない。繰り返す動きでは常に変えない
-        free = [0.0 if self.loop else 1 - math.exp(-((t / 0.07) ** 2)) for t in times]
-        best = None
-        for right in range(int(wanted) // 10 - 3, int(wanted) // 10 + 4):
-            for left in range(size):
-                total, back = None, []
-                for i, _ in enumerate(times):
-                    row = [
-                        strain["R"][i][(j + right) % size]
-                        + strain["L"][i][(j + left - size // 2) % size]
-                        + ((j - size // 2) / (0.3 + 14 * free[i])) ** 2
-                        for j in range(size)
-                    ]
-                    if total is None:
-                        total = row
-                        continue
-                    line, chosen = [], []
-                    for j, cost in enumerate(row):
-                        near = range(max(0, j - 7), min(size, j + 8))
-                        k = min(near, key=lambda k: total[k] + ((j - k) / 4) ** 2)
-                        line.append(cost + total[k] + ((j - k) / 4) ** 2)
-                        chosen.append(k)
-                    total = line
-                    back.append(chosen)
-                j = min(range(size), key=lambda k: total[k])
-                score = total[j] + (right - wanted / 10) ** 2 * 0.3
-                if best is None or score < best[0]:
-                    path = [j]
-                    for chosen in reversed(back):
-                        j = chosen[j]
-                        path.append(j)
-                    best = (score, right * 10, (left - size // 2) * 10, [(k - size // 2) * 10 for k in reversed(path)])
-        _, right, left, path = best
-        self.tracks["roll"] = Track([0], [[float(right)]], False)
-        self.tracks["roll_l"] = Track([0], [[float(left)]], False)
-        self.tracks["turn"] = Track(times, [[float(a)] for a in path], False)
+        free = np.array([0.0 if self.loop else 1 - math.exp(-((t / 0.07) ** 2)) for t in times])
+        away = np.arange(size) - size // 2
+        stay = (away[None, :] / (0.3 + 14 * free[:, None])) ** 2
 
-    # 手首が曲がる範囲に収まるよう、握る位置、ラケットの傾き、ひじの向きを最小限だけ動かす
+        # 右手と左手の握りの角度の組み合わせごとの、面の返しと無理の合計
+        wanted = self.tracks["roll"].at(0)[0]
+        rights = np.arange(int(wanted) // 10 - 3, int(wanted) // 10 + 4)
+        near = np.arange(-7, 8)
+        easy = {side: strain[side].min(axis=2) for side in "RL"}
+        pick = lambda row, offsets: row[(np.arange(size)[None, :] + offsets[:, None]) % size]
+        total = None
+        for i in range(len(times)):
+            row = pick(easy["R"][i], rights)[:, None, :] + pick(easy["L"][i], np.arange(size) - size // 2)[None] + stay[i]
+            total = row if total is None else row + slide(total, near, quick * step[i - 1]).min(axis=0)
+        total = total.min(axis=2) + (rights[:, None] - wanted / 10) ** 2 * 0.3
+        right, left = np.unravel_index(np.argmin(total), total.shape)
+        right, left = rights[right], left - size // 2
+
+        # 決めた握りでの、面の返しと右ひじの向き
+        rolled = lambda table, roll: table[(np.arange(size) + roll) % size]
+        rows = [
+            rolled(strain["R"][i], right) + (rolled(easy["L"][i], left) + stay[i])[:, None]
+            for i in range(len(times))
+        ]
+        path = cheapest(rows, step, (quick, slow), (7, 2))
+        turn = [away[j] * 10 for j, _ in path]
+        elbows = {"elbow_r": [swings[k] for _, k in path]}
+        rows = [strain["L"][i][(j + left) % size][None, :] for i, (j, _) in enumerate(path)]
+        elbows["elbow_l"] = [swings[k] for _, k in cheapest(rows, step, (1, slow), (0, 2))]
+
+        self.tracks["roll"] = Track([0], [[right * 10.0]], False)
+        self.tracks["roll_l"] = Track([0], [[left * 10.0]], False)
+        self.tracks["turn"] = Track(times, [[float(a)] for a in turn], self.loop)
+        for name, side in (("elbow_r", "R"), ("elbow_l", "L")):
+            poles = []
+            for t, c, swing in zip(times, controls, elbows[name]):
+                axis = figure.reach(self.skeleton, self.controls(t), side)
+                poles.append(list(c["chest"].inverted() @ Quaternion(axis, math.radians(swing)) @ c[name]))
+            # 繰り返す動きの、つなぎ目での飛びを防止
+            if self.loop:
+                poles[-1] = poles[0]
+            self.tracks[name] = Track(times, poles, self.loop)
+
+    # 手首が曲がる範囲に収めるための、握る位置、ラケットの傾き、ひじの向きの最小限の変更
     def settle_wrist(self):
         if self.carry:
             return
-        count = max(2, round((self.end - self.start) / 0.05))
-        times = [self.start + (self.end - self.start) * i / count for i in range(count + 1)]
-        if not self.loop and self.start < 0:
-            times = sorted({*(t for t in times if abs(t) > 0.02), 0.0})
+        times = self.moments
         found = {name: [] for name in ("moved", "lean", "elbow_r", "elbow_l")}
         x = np.zeros(8)
         for time in times:
@@ -325,10 +382,12 @@ class Clip:
             over = []
             for side, held in (("R", 1), ("L", c["hold"])):
                 flex, bent = pose.wrist[side]
+                joints = [pose.at[figure.SIDES[side] + part] for part in ("UpperArm", "LowerArm", "Hand")]
                 over += [
                     held * max(0, flex - figure.FLEX, -flex - figure.EXTEND) / 5,
                     held * max(0, bent - figure.RADIAL, -bent - figure.ULNAR) / 5,
                     held * max(0, abs(pose.twist[side]) - 90) / 20,
+                    held * figure.buried(pose, *joints) / 0.02,
                 ]
             return np.array([*over, *(x / loose), *((x - start) / (2 * loose))])
 

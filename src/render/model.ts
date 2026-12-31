@@ -2,6 +2,7 @@ import { MToonMaterial, VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneNa
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toAnime } from './anime';
+import { placeOf } from './bones';
 import { Bust } from './bust';
 import { showFace, type Face } from './face';
 import { LOOK_PARTS, type Look } from './look';
@@ -94,6 +95,8 @@ function wristband(material: THREE.Material, forearm: THREE.Vector3): THREE.Grou
 export class Model {
   // 腰の関節の元の位置
   readonly hips: THREE.Vector3;
+  // 立ったときの、足首とつま先の高さ
+  readonly footHeight: { Foot: number; Toes: number };
   private readonly painted = new Map<Part, PaintedTexture>();
   // 表情を描いた画像
   private readonly drawings = new Set<THREE.Texture>();
@@ -120,6 +123,7 @@ export class Model {
     skull.position.y += NECK_LENGTH;
     this.bone('head').position.y += NECK_LENGTH;
     this.hips = this.bone('hips').position.clone();
+    this.footHeight = { Foot: placeOf(this.bone('rightFoot')).y, Toes: placeOf(this.bone('rightToes')).y };
     this.skirt = new Skirt(vrm);
     this.bust = new Bust(vrm);
     this.bone('rightHand').add(racket);
