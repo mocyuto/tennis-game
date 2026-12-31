@@ -28,6 +28,10 @@ type Client = {
   shown: number;
   // ポイントが決まる前に見せた、体力の回復
   rested: number;
+  // 取り消した打球の番号
+  taken: number[];
+  // 取り消した後に確定した、自分の打球
+  wronged: number;
 };
 
 // 片道delayの遅れ (tick) で通信する、2人とサーバーの試合
@@ -53,6 +57,8 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
       bends: [],
       shown: 0,
       rested: 0,
+      taken: [],
+      wronged: 0,
     };
   });
   // 参加した人から見ると、相手のサーブで始まる
@@ -63,14 +69,19 @@ function play(delay: (now: number) => number, until: (host: HostedMatch, now: nu
     mail.splice(0, mail.length, ...mail.filter(({ at }) => at > now));
     if (now % BATCH === 0) {
       for (const state of host.advance(now)) {
-        clients.forEach(({ match, updates, clock, jumps, bends }, i) => {
+        clients.forEach((client, i) => {
+          const { match, updates, clock, jumps, bends, taken } = client;
           const view = host.viewFor(i as Side, state);
           post(2 + i, () => {
             const before = match.state.players[0].position;
             const { ball } = match.state;
             const settled = ball && ball.shot === match.official.shots;
             const serving = match.state.phase.name !== 'rally';
-            updates.push(match.receive(view.state, view.gap, now + clock));
+            const update = match.receive(view.state, view.gap, now + clock);
+            updates.push(update);
+            const late = update.events.some((event) => event.kind === 'hit' && event.hit.player === 0);
+            if (late && taken.includes(view.state.shots)) client.wronged++;
+            if (update.undone) taken.push(match.state.shots + 1);
             const after = match.state.players[0].position;
             const moved = match.state.ball;
             if (settled && moved?.shot === ball.shot) bends.push(groundDistance(ball.position, moved.position));
@@ -115,15 +126,16 @@ describe('通信に遅れがある試合', () => {
     const { score } = host.state;
     expect(clients[0]!.match.official.score).toEqual(score);
     expect(clients[1]!.match.official.score.games).toEqual([score.games[1], score.games[0]]);
-    for (const { match, jumps, bends, shown, rested, updates } of clients) {
+    for (const { match, jumps, bends, shown, rested, updates, taken, wronged } of clients) {
       expect(match.official.phase.name).toBe('over');
       // 自分の位置は、ほぼ先読みどおり
       const moved = jumps.filter((distance) => distance > 0.05).length;
       expect(moved / jumps.length).toBeLessThan(0.05);
       expect(Math.max(...bends)).toBeLessThan(1e-6);
-      // どちらの打球も1度ずつ見せる
+      // どちらの打球も1度ずつ見せる。取り消しは、実際には打てていなかった打球だけ
       const heard = updates.flatMap(({ events }) => events).filter(({ kind }) => kind === 'hit').length;
-      expect(shown + heard).toBe(host.state.shots);
+      expect(shown + heard - taken.length).toBe(host.state.shots);
+      expect(wronged).toBe(0);
       expect(shown).toBeGreaterThan(host.state.shots / 3);
       expect(rested).toBe(0);
     }

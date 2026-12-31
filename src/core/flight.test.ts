@@ -43,7 +43,8 @@ describe('設計書の試算との一致', () => {
     ['flat', 2, 123, 0.84, 10.1],
     ['flat', 5, 161, 0.71, 11.8],
     ['flatServe', 0, 85, 1.25, 10.18],
-    ['flatServe', 5, 185, 1.33, 20.01],
+    // ネットを越えるため、設定の200 km/hから少し落ちた初速
+    ['flatServe', 5, 198, 1.38, 21.66],
     ['sliceServe', 5, 165, 0.72, 13.22],
     ['kickServe', 5, 140, 1.83, 17.44],
   ])('%s 球威%i', (type, power, kmh, height, distance) => {
@@ -60,11 +61,11 @@ describe('コートの違い', () => {
     ['clay', 'topspin', 1.66, 11.9],
     ['clay', 'slice', 0.76, 5.2],
     ['clay', 'flat', 0.97, 9.3],
-    ['clay', 'flatServe', 1.33, 12.8],
+    ['clay', 'flatServe', 1.33, 13.4],
     ['grass', 'topspin', 1.18, 12.6],
     ['grass', 'slice', 0.58, 5.9],
     ['grass', 'flat', 0.71, 10.1],
-    ['grass', 'flatServe', 0.97, 13.9],
+    ['grass', 'flatServe', 0.96, 14.4],
   ])('%s の %s は設計書の試算と一致する', (surface, type, height, distance) => {
     const result = play(CASES[type], 2, surface);
     expect(Math.abs(result.bounceHeight / height - 1)).toBeLessThan(0.05);

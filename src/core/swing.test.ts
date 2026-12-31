@@ -87,8 +87,8 @@ describe('設計書のミス率との一致 (差4ポイント以内)', () => {
 
   it.each<[ShotType, number, number, number, number]>([
     ['flatServe', 0, 0, 18, 59],
-    ['flatServe', 5, 0, 35, 63],
-    ['flatServe', 5, 5, 17, 48],
+    ['flatServe', 5, 0, 35, 67],
+    ['flatServe', 5, 5, 17, 52],
     ['sliceServe', 0, 5, 3, 52],
     ['kickServe', 5, 5, 1, 40],
   ])('%s 球威%i 安定感%i 中央%i%% ぎりぎり%i%%', (type, power, control, center, edge) => {
