@@ -976,6 +976,15 @@ kbd {
     position: static;
     grid-area: auto;
   }
+
+  /* スタート画面の「キャラクター」と「設定」の、操作の説明より上への配置 */
+  #menu .panels:has(.modes) {
+    display: contents;
+  }
+
+  #menu .modes ~ section {
+    order: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
